@@ -1,0 +1,40 @@
+name: Build MKM Voice-to-MIDI (Windows x64)
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'windows/**'
+      - 'src/**'
+      - 'include/**'
+      - 'CMakeLists.txt'
+      - 'scripts/**'
+      - 'packaging/**'
+      - '.github/workflows/windows-standalone.yml'
+jobs:
+  build-and-package:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install CMake and Inno Setup
+        shell: pwsh
+        run: choco install cmake innosetup --yes --no-progress
+      - name: Configure x64 Release
+        run: cmake -S . -B build -A x64
+      - name: Compile standalone
+        run: cmake --build build --config Release --parallel
+      - name: Run tests
+        run: ctest --test-dir build -C Release --output-on-failure
+      - name: Compile installer
+        shell: pwsh
+        run: |
+          $iscc = 'C:/Program Files (x86)/Inno Setup 6/ISCC.exe'
+          if (!(Test-Path $iscc)) { throw "Inno Setup compiler not found: $iscc" }
+          & $iscc 'packaging/windows/MKMVoiceToMIDI.iss'
+          if ($LASTEXITCODE -ne 0) { throw 'Inno Setup failed.' }
+      - name: Upload build outputs
+        uses: actions/upload-artifact@v4
+        with:
+          name: MKM-Voice-to-MIDI-Windows-x64
+          path: |
+            build/Release/MKM Voice-to-MIDI.exe
+            dist/MKM_VoiceToMIDI_Setup_1.0.0_x64.exe
