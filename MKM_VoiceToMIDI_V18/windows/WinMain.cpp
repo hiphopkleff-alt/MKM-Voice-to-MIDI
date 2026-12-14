@@ -94,7 +94,7 @@ namespace
     void midiMessage(unsigned char status, unsigned char data1, unsigned char data2)
     {
         if (g_midiOut)
-            midiOutShortMsg(g_midiOut, (status & 0x0F) | (DWORD(g_midiChannel) << 4) | (DWORD(data1) << 8) | (DWORD(data2) << 16));
+            midiOutShortMsg(g_midiOut, (status & 0xF0) | DWORD(g_midiChannel) | (DWORD(data1) << 8) | (DWORD(data2) << 16));
     }
 
     void silenceMidi()
@@ -501,56 +501,14 @@ namespace
         switch (message)
         {
             case WM_CREATE:
-
-                CreateWindowW(L"BUTTON", L"PLAY", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-                    24, 610, 78, 38, window, (HMENU)ID_PLAY, nullptr, nullptr);
-                CreateWindowW(L"BUTTON", L"PAUSE", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-                    108, 610, 78, 38, window, (HMENU)ID_PAUSE, nullptr, nullptr);
-                CreateWindowW(L"BUTTON", L"STOP PLAYBACK", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-                    192, 610, 120, 38, window, (HMENU)ID_PLAY_STOP, nullptr, nullptr);
-                CreateWindowW(L"BUTTON", L"START LIVE", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-                    318, 610, 110, 38, window, (HMENU)ID_START, nullptr, nullptr);
-                CreateWindowW(L"BUTTON", L"STOP CAPTURE", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-                    434, 610, 112, 38, window, (HMENU)ID_STOP, nullptr, nullptr);
-                CreateWindowW(L"BUTTON", L"IMPORT MIDI", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-                    552, 610, 110, 38, window, (HMENU)ID_IMPORT, nullptr, nullptr);
-                CreateWindowW(L"BUTTON", L"EXPORT MIDI", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-                    670, 610, 110, 38, window, (HMENU)ID_EXPORT, nullptr, nullptr);
-                CreateWindowW(L"STATIC", L"BPM", WS_CHILD | WS_VISIBLE,
-                    24, 660, 35, 24, window, nullptr, nullptr, nullptr);
-                g_bpmEdit = CreateWindowW(L"EDIT", L"120",
-                    WS_CHILD | WS_VISIBLE | WS_BORDER | ES_NUMBER,
-                    60, 656, 55, 28, window, (HMENU)ID_BPM, nullptr, nullptr);
-                CreateWindowW(L"BUTTON", L"Zoom +", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-                    130, 656, 70, 30, window, (HMENU)ID_ZOOM_IN, nullptr, nullptr);
-                CreateWindowW(L"BUTTON", L"Zoom -", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-                    205, 656, 70, 30, window, (HMENU)ID_ZOOM_OUT, nullptr, nullptr);
-                CreateWindowW(L"BUTTON", L"Timeline Start", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-                    280, 656, 110, 30, window, (HMENU)ID_HOME, nullptr, nullptr);
-                CreateWindowW(L"BUTTON", L"REWIND", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-                    400, 656, 78, 30, window, (HMENU)ID_REWIND, nullptr, nullptr);
-                CreateWindowW(L"STATIC", L"Speed", WS_CHILD | WS_VISIBLE,
-                    490, 660, 42, 24, window, nullptr, nullptr, nullptr);
-                g_speedCombo = CreateWindowW(WC_COMBOBOXW, L"",
-                    WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST,
-                    535, 656, 85, 150, window, (HMENU)ID_SPEED, nullptr, nullptr);
-                for (const wchar_t* speed : {L"0.5x", L"0.75x", L"1.0x", L"1.25x", L"1.5x", L"2.0x"})
-                    SendMessageW(g_speedCombo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(speed));
-                SendMessageW(g_speedCombo, CB_SETCURSEL, 2, 0);
-                g_seekBar = CreateWindowW(TRACKBAR_CLASSW, L"",
-                    WS_CHILD | WS_VISIBLE | TBS_HORZ | TBS_NOTICKS,
-                    24, 700, 640, 28, window, (HMENU)ID_SEEK, nullptr, nullptr);
-                SendMessageW(g_seekBar, TBM_SETRANGE, TRUE, MAKELONG(0, 1000));
-                SendMessageW(g_seekBar, TBM_SETPOS, TRUE, 0);
-
-                SetScrollRange(window, SB_HORZ, 0, 3000, FALSE);
-                SetTimer(
-                    window,
-                    ID_TIMER,
-                    40,
-                    nullptr
-                );
-
+                g_instrumentCombo = CreateWindowW(WC_COMBOBOXW,L"",
+                    WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST|WS_VSCROLL,
+                    24,124,118,190,window,(HMENU)ID_INSTRUMENT,nullptr,nullptr);
+                for(const wchar_t* item : {L"Grand Piano",L"Electric Piano",L"Organ",L"Synth Lead",L"Guitar",L"Bass",L"Drum Kit"})
+                    SendMessageW(g_instrumentCombo,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(item));
+                SendMessageW(g_instrumentCombo,CB_SETCURSEL,0,0);
+                SetScrollRange(window,SB_HORZ,0,3000,FALSE);
+                SetTimer(window,ID_TIMER,40,nullptr);
                 return 0;
 
             case WM_COMMAND:
@@ -560,6 +518,10 @@ namespace
                 if (LOWORD(wParam) == ID_PLAY_STOP) { stopPlayback(); InvalidateRect(window, nullptr, FALSE); }
 
                 if (LOWORD(wParam) == ID_REWIND) { stopPlayback(); InvalidateRect(window, nullptr, FALSE); }
+                if (LOWORD(wParam) == ID_INSTRUMENT && HIWORD(wParam) == CBN_SELCHANGE) {
+                    const int selected=static_cast<int>(SendMessageW(g_instrumentCombo,CB_GETCURSEL,0,0));
+                    selectInstrument(selected);
+                }
                 if (LOWORD(wParam) == ID_SPEED && HIWORD(wParam) == CBN_SELCHANGE) {
                     if (g_playing && !g_paused) {
                         g_playElapsed += (GetTickCount64() - g_playStartedAt) / 1000.0 * g_playbackSpeed;
@@ -594,7 +556,7 @@ namespace
 
                 if (LOWORD(wParam) == ID_ZOOM_IN)
                 {
-                    g_pixelsPerSecond = std::min(400, g_pixelsPerSecond + 25);
+                    g_pixelsPerSecond=std::min(400,g_pixelsPerSecond+25);
                     InvalidateRect(window, nullptr, FALSE);
                 }
                 if (LOWORD(wParam) == ID_ZOOM_OUT)
@@ -788,13 +750,14 @@ namespace
             case WM_LBUTTONDBLCLK:
             {
                 // Double-click an empty piano-roll cell to create a quarter-second note.
-                const int left = 90, top = 145, row = 18;
-                const int x = GET_X_LPARAM(lParam), y = GET_Y_LPARAM(lParam);
-                if (x >= left && y >= top && y < top + 25 * row) {
+                const int left=ROLL_X, top=ROLL_Y, row=NOTE_ROW;
+                const int x=GET_X_LPARAM(lParam), y=GET_Y_LPARAM(lParam);
+                const int topPitch=84-g_octaveScroll;
+                if(x>=left && y>=top && y<top+VISIBLE_KEYS*row) {
                     bool onExisting = false;
                     for (const auto& existing : g_notes) {
-                        const int nx = left + static_cast<int>(existing.start * g_pixelsPerSecond) - g_scrollPixels;
-                        const int ny = top + (84 - existing.pitch) * row + 2;
+                        const int nx=left+static_cast<int>(existing.start*g_pixelsPerSecond)-g_scrollPixels;
+                        const int ny=top+(topPitch-existing.pitch)*row+2;
                         const int nw = std::max(8, static_cast<int>(existing.duration * g_pixelsPerSecond));
                         if (x >= nx && x <= nx + nw && y >= ny && y <= ny + row - 4) { onExisting = true; break; }
                     }
@@ -802,7 +765,7 @@ namespace
                         mkm::MidiNote note{};
                         note.start = std::max(0.0, double(x - left + g_scrollPixels) / g_pixelsPerSecond);
                         note.duration = 0.25;
-                        note.pitch = std::clamp(84 - (y - top) / row, 0, 127);
+                        note.pitch=std::clamp(topPitch-(y-top)/row,0,127);
                         note.velocity = 100;
                         g_notes.push_back(note);
                         std::sort(g_notes.begin(), g_notes.end(), [](const auto& a, const auto& b) { return a.start < b.start; });
@@ -818,21 +781,43 @@ namespace
 
             case WM_LBUTTONDOWN:
             {
-                const int left = 90, top = 145, row = 18;
-                int x = GET_X_LPARAM(lParam), y = GET_Y_LPARAM(lParam);
-                g_selectedNote = -1;
-                for (int i = static_cast<int>(g_notes.size()) - 1; i >= 0; --i) {
-                    const auto& note = g_notes[static_cast<size_t>(i)];
-                    int nx = left + static_cast<int>(note.start * g_pixelsPerSecond) - g_scrollPixels;
-                    int ny = top + (84 - note.pitch) * row + 2;
-                    int nw = std::max(8, static_cast<int>(note.duration * g_pixelsPerSecond));
-                    if (x >= nx && x <= nx + nw && y >= ny && y <= ny + row - 4) {
-                        g_selectedNote = i; g_draggingNote = true; g_dragOrigin = {x,y}; g_dragOriginal = note; SetCapture(window); break;
+                const int x=GET_X_LPARAM(lParam), y=GET_Y_LPARAM(lParam);
+                // Studio transport hit areas
+                if(y>=23&&y<=76) {
+                    if(x>=330&&x<392) stopPlayback();
+                    else if(x>=399&&x<461) { if(g_paused){g_paused=false;g_playStartedAt=GetTickCount64();} else if(g_playing) pausePlayback(); else beginPlayback(); }
+                    else if(x>=468&&x<530) stopPlayback();
+                    else if(x>=537&&x<599) { if(g_running) stop(); else start(); }
+                    InvalidateRect(window,nullptr,FALSE); return 0;
+                }
+                // Audition the selected instrument from the left piano keyboard.
+                if(x>=KEY_X&&x<=KEY_X+KEY_W&&y>=ROLL_Y&&y<ROLL_Y+VISIBLE_KEYS*NOTE_ROW) {
+                    const int pitch=std::clamp(84-g_octaveScroll-(y-ROLL_Y)/NOTE_ROW,0,127);
+                    if(!g_midiOut && midiOutOpen(&g_midiOut,MIDI_MAPPER,0,0,CALLBACK_NULL)!=MMSYSERR_NOERROR) g_midiOut=nullptr;
+                    if(g_midiOut) {
+                        selectInstrument(g_instrument);
+                        g_auditionPitch=pitch;
+                        midiMessage(0x90,static_cast<unsigned char>(pitch),100);
+                    }
+                    SetCapture(window); return 0;
+                }
+                // Import / export shortcuts at the lower left edge.
+                if(y>GetSystemMetrics(SM_CYSCREEN)-130 && x<KEY_X+KEY_W) { return 0; }
+                const int topPitch=84-g_octaveScroll;
+                g_selectedNote=-1;
+                for(int i=static_cast<int>(g_notes.size())-1;i>=0;--i) {
+                    const auto& note=g_notes[static_cast<size_t>(i)];
+                    const int nx=ROLL_X+static_cast<int>(note.start*g_pixelsPerSecond)-g_scrollPixels;
+                    const int ny=ROLL_Y+(topPitch-note.pitch)*NOTE_ROW+2;
+                    const int nw=std::max(8,static_cast<int>(note.duration*g_pixelsPerSecond));
+                    if(x>=nx&&x<=nx+nw&&y>=ny&&y<=ny+NOTE_ROW-4) {
+                        g_selectedNote=i; g_draggingNote=true; g_dragOrigin={x,y}; g_dragOriginal=note; SetCapture(window); break;
                     }
                 }
-                InvalidateRect(window, nullptr, FALSE); return 0;
+                InvalidateRect(window,nullptr,FALSE); return 0;
             }
             case WM_MOUSEMOVE:
+                if(g_auditionPitch>=0 && (wParam&MK_LBUTTON)) return 0;
                 if (g_draggingNote && g_selectedNote >= 0 && (wParam & MK_LBUTTON)) {
                     int dx = GET_X_LPARAM(lParam) - g_dragOrigin.x;
                     int dy = GET_Y_LPARAM(lParam) - g_dragOrigin.y;
@@ -845,8 +830,12 @@ namespace
                 }
                 break;
             case WM_LBUTTONUP:
+                if(g_auditionPitch>=0) { midiMessage(0x80,static_cast<unsigned char>(g_auditionPitch),0); g_auditionPitch=-1; ReleaseCapture(); return 0; }
                 if (g_draggingNote) { g_draggingNote = false; ReleaseCapture(); InvalidateRect(window, nullptr, FALSE); return 0; }
                 break;
+            case WM_MOUSEWHEEL:
+                g_octaveScroll=std::clamp(g_octaveScroll+(GET_WHEEL_DELTA_WPARAM(wParam)>0?12:-12),-36,48);
+                InvalidateRect(window,nullptr,FALSE); return 0;
             case WM_KEYDOWN:
                 if (wParam == VK_SPACE) {
                     if (g_playing && !g_paused) pausePlayback();
@@ -856,6 +845,7 @@ namespace
                     return 0;
                 }
                 if (wParam == VK_ESCAPE) { stopPlayback(); InvalidateRect(window, nullptr, FALSE); return 0; }
+                if(wParam==VK_PRIOR||wParam==VK_NEXT) { g_octaveScroll=std::clamp(g_octaveScroll+(wParam==VK_PRIOR?12:-12),-36,48); InvalidateRect(window,nullptr,FALSE); return 0; }
                 if (g_selectedNote >= 0 && g_selectedNote < static_cast<int>(g_notes.size()) && (wParam == VK_LEFT || wParam == VK_RIGHT || wParam == VK_UP || wParam == VK_DOWN)) {
                     auto& note = g_notes[static_cast<size_t>(g_selectedNote)];
                     if (wParam == VK_LEFT) note.start = std::max(0.0, note.start - 0.05);
