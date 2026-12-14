@@ -338,9 +338,16 @@ namespace
             );
         }
 
-        waveInStart(g_in);
-
-        g_running = true;
+        // Mark capture active before starting the device: the first
+        // callback may arrive immediately and must re-queue its buffer.
+        g_running.store(true, std::memory_order_release);
+        if (waveInStart(g_in) != MMSYSERR_NOERROR)
+        {
+            g_running.store(false, std::memory_order_release);
+            stop();
+            MessageBoxW(nullptr, L"Could not start microphone capture. Check that the microphone is available.", L"MKM Voice-to-MIDI", MB_ICONERROR);
+            return;
+        }
     }
 
     void process()
