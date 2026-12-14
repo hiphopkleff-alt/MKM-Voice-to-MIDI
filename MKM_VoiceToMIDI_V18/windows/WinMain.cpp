@@ -51,7 +51,8 @@ namespace
     constexpr int TOOLBAR_H = 58;
 
     constexpr int SR = 44100;
-    constexpr int FRAME = 4096;\n    constexpr int HOP = 441; // 10 ms analysis hop (75% overlap)
+    constexpr int FRAME = 4096;
+    constexpr int HOP = 441; // 10 ms analysis hop (75% overlap)
 
     HWAVEIN g_in = nullptr;
     WAVEHDR g_hdr[4]{};
