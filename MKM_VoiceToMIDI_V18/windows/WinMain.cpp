@@ -210,6 +210,8 @@ namespace
         }
     }
 
+    void process();
+
     void stop()
     {
         // Flip this before stopping/resetting the device so callbacks cannot
