@@ -416,7 +416,7 @@ namespace
         fill(12,10,width-12,76,RGB(20,30,49),9);txt(27,22,L"MKM",RGB(73,211,238),18,true);txt(83,25,L"VOICE-TO-MIDI",RGB(240,244,252),12,true);txt(27,51,L"MR. KLEFF MUSIK STUDIO  /  MIDI WORKSPACE",RGB(139,159,189),8);
         // The two-part transport strip mirrors the Studio Section layout.
         fill(12,82,width-12,146,RGB(19,29,46),7);fill(19,88,185,140,RGB(27,40,61),5);
-        txt(27,93,L"TEMPO",RGB(135,159,190),7,true);wchar_t bpmText[16];swprintf(bpmText,16,L"%d",g_bpm);fill(77,90,113,111,RGB(9,18,32),3);txt(86,94,bpmText,RGB(245,249,255),11,true);
+        txt(27,93,L"TEMPO",RGB(135,159,190),7,true);wchar_t bpmText[16];swprintf(bpmText,16,L"%d",g_bpm);fill(74,90,118,111,RGB(9,18,32),3);txt(78,95,L"−",RGB(170,190,215),9,true);txt(88,94,bpmText,RGB(245,249,255),10,true);txt(108,95,L"+",RGB(170,190,215),9,true);
         txt(121,93,L"TIME",RGB(135,159,190),7,true);fill(151,90,178,111,RGB(9,18,32),3);txt(157,94,L"4/4",RGB(245,249,255),9,true);
         fill(27,116,83,135,g_loopEnabled?RGB(23,119,98):RGB(46,63,87),4);txt(39,120,g_loopEnabled?L"LOOP ON":L"LOOP",RGB(238,247,255),8,true);txt(95,120,L"BAR / BEAT",RGB(137,158,188),7);
         const int by=91,bh=43,bw=76,gap=7,xPlay=201,xPause=xPlay+bw+gap,xStop=xPause+bw+gap,xRec=xStop+bw+gap;
@@ -734,7 +734,7 @@ namespace
             {
                 const int x=GET_X_LPARAM(lParam), y=GET_Y_LPARAM(lParam);
                 // Studio transport hit areas
-                if(y>=88&&y<=140) { const int xp=201,bw=76,gap=7,xq=xp+bw+gap,xs=xq+bw+gap,xr=xs+bw+gap; if(x>=27&&x<84)g_loopEnabled=!g_loopEnabled; else if(x>=77&&x<113&&y>=90&&y<112)g_bpm=std::clamp(g_bpm+(x<95?-1:1),30,300); else if(x>=xp&&x<xp+bw){if(g_paused){g_paused=false;g_playStartedAt=GetTickCount64();}else beginPlayback();}else if(x>=xq&&x<xq+bw)pausePlayback();else if(x>=xs&&x<xs+bw)stopPlayback();else if(x>=xr&&x<xr+84){if(g_running)stop();else start();}InvalidateRect(window,nullptr,FALSE);return 0;}
+                if(y>=88&&y<=140) { const int xp=201,bw=76,gap=7,xq=xp+bw+gap,xs=xq+bw+gap,xr=xs+bw+gap; if(x>=27&&x<84&&y>=116&&y<=135)g_loopEnabled=!g_loopEnabled; else if(x>=74&&x<118&&y>=90&&y<112)g_bpm=std::clamp(g_bpm+(x<96?-1:1),30,300); else if(x>=xp&&x<xp+bw){if(g_paused){g_paused=false;g_playStartedAt=GetTickCount64();}else beginPlayback();}else if(x>=xq&&x<xq+bw)pausePlayback();else if(x>=xs&&x<xs+bw)stopPlayback();else if(x>=xr&&x<xr+84){if(g_running)stop();else start();}InvalidateRect(window,nullptr,FALSE);return 0;}
                 // Audition the selected instrument from the left piano keyboard.
                 if(x>=KEY_X&&x<=KEY_X+KEY_W&&y>=ROLL_Y&&y<ROLL_Y+VISIBLE_KEYS*NOTE_ROW) {
                     const int pitch=std::clamp(84-g_octaveScroll-(y-ROLL_Y)/NOTE_ROW,0,127);
