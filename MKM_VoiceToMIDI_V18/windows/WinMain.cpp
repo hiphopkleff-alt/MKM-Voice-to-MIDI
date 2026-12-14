@@ -44,8 +44,8 @@ namespace
     constexpr int KEY_X = 24;
     constexpr int KEY_W = 118;
     constexpr int ROLL_X = 154;
-    constexpr int ROLL_Y = 132;
-    constexpr int NOTE_ROW = 16;
+    constexpr int ROLL_Y = 154;
+    constexpr int NOTE_ROW = 14;
     constexpr int VISIBLE_KEYS = 36;
     constexpr int TOOLBAR_Y = 18;
     constexpr int TOOLBAR_H = 58;
