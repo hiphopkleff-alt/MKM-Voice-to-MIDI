@@ -686,8 +686,8 @@ namespace
 
                 if (g_running)
                 {
-                    for (int i = 0; i < 3; ++i)
-                        process();
+                    for (int i = 0; i < 5; ++i)
+                        process(); // drain the 10 ms overlapping analysis hops at 40 ms timer cadence
 
                     InvalidateRect(
                         window,
