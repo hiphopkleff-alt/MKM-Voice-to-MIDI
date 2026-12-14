@@ -51,7 +51,7 @@ namespace
     constexpr int TOOLBAR_H = 58;
 
     constexpr int SR = 44100;
-    constexpr int FRAME = 2048;
+    constexpr int FRAME = 4096;\n    constexpr int HOP = 441; // 10 ms analysis hop (75% overlap)
 
     HWAVEIN g_in = nullptr;
     WAVEHDR g_hdr[4]{};
@@ -393,7 +393,7 @@ namespace
                 g_audio.begin() + g_read + FRAME
             );
 
-            g_read += FRAME;
+            g_read += HOP;
         }
 
         auto pitch = g_tracker.analyze(
@@ -405,7 +405,7 @@ namespace
         g_assembler.push(pitch);
         g_notes = g_assembler.notes();
 
-        g_time += double(FRAME) / SR;
+        g_time += double(HOP) / SR;
     }
 
     void draw(HWND window){
