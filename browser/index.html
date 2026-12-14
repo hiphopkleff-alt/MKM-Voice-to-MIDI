@@ -59,10 +59,30 @@ const A4=440;
 function noteName(m){return ['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'][((m%12)+12)%12]+(Math.floor(m/12)-1)}
 function freqToMidi(f){return Math.round(69+12*Math.log2(f/A4))}
 function detect(buf,sr){
- let rms=0;for(let i=0;i<buf.length;i++)rms+=buf[i]*buf[i];rms=Math.sqrt(rms/buf.length);if(rms<.012)return {m:-1,rms};
- let bestLag=-1,best=0;const min=Math.floor(sr/1000),max=Math.min(Math.floor(sr/65),buf.length/2);
- for(let lag=min;lag<=max;lag++){let corr=0,a=0,b=0;for(let i=0;i<buf.length-lag;i+=2){const x=buf[i],y=buf[i+lag];corr+=x*y;a+=x*x;b+=y*y}const score=corr/Math.sqrt((a*b)||1);if(score>best){best=score;bestLag=lag}}
- if(bestLag<0||best<.72)return {m:-1,rms};const hz=sr/bestLag;if(hz<65||hz>1000)return {m:-1,rms};return {m:freqToMidi(hz),rms};
+ let rms=0;for(let i=0;i<buf.length;i++)rms+=buf[i]*buf[i];rms=Math.sqrt(rms/buf.length);
+ if(rms<.008)return {m:-1,rms,confidence:0};
+ // YIN difference function: more reliable than selecting the largest raw correlation.
+ const minLag=Math.max(2,Math.floor(sr/1000)),maxLag=Math.min(Math.floor(sr/65),Math.floor(buf.length/2));
+ const diff=new Float32Array(maxLag+1),cmnd=new Float32Array(maxLag+1);
+ for(let tau=minLag;tau<=maxLag;tau++){
+  let sum=0;
+  for(let i=0;i<buf.length-maxLag;i+=2){const d=buf[i]-buf[i+tau];sum+=d*d}
+  diff[tau]=sum;
+ }
+ let running=0;for(let tau=minLag;tau<=maxLag;tau++){running+=diff[tau];cmnd[tau]=running?diff[tau]* (tau-minLag+1)/running:1}
+ let chosen=-1;
+ for(let tau=minLag+1;tau<maxLag;tau++){
+  if(cmnd[tau]<.16&&cmnd[tau]<=cmnd[tau-1]&&cmnd[tau]<=cmnd[tau+1]){
+   while(tau+1<maxLag&&cmnd[tau+1]<cmnd[tau])tau++;
+   chosen=tau;break;
+  }
+ }
+ if(chosen<0){let best=1;for(let tau=minLag;tau<=maxLag;tau++)if(cmnd[tau]<best){best=cmnd[tau];chosen=tau}if(best>.28)return {m:-1,rms,confidence:1-best}}
+ const a=cmnd[chosen-1]??cmnd[chosen],b=cmnd[chosen],c=cmnd[chosen+1]??b;
+ const denom=2*(2*b-a-c),shift=denom?Math.max(-.5,Math.min(.5,(c-a)/denom)):0;
+ const hz=sr/(chosen+shift),confidence=1-b;
+ if(hz<65||hz>1000||confidence<.68)return {m:-1,rms,confidence};
+ return {m:freqToMidi(hz),rms,confidence};
 }
 function draw(){
  const W=canvas.width,H=canvas.height,row=12,top=84,sec= Math.max(5,notes.reduce((v,n)=>Math.max(v,n.start+n.duration),0)+1),px=Math.max(85,(W-55)/sec);
