@@ -487,8 +487,8 @@ namespace
             HPEN pen=CreatePen(PS_SOLID,2,RGB(255,88,108)); auto old=SelectObject(dc,pen); MoveToEx(dc,x,gridTop-4,nullptr); LineTo(dc,x,gridBottom); SelectObject(dc,old); DeleteObject(pen);
         }
         // Bottom status / editing hint
-        fill(22,height-54,80,height-24,RGB(38,55,78),5); txt(31,height-45,L"IMPORT",RGB(220,233,249),8,true);
-        fill(86,height-54,145,height-24,RGB(38,55,78),5); txt(95,height-45,L"EXPORT",RGB(220,233,249),8,true);
+        fill(22,height-43,80,height-17,RGB(38,55,78),5); txt(31,height-35,L"IMPORT",RGB(220,233,249),8,true);
+        fill(86,height-43,145,height-17,RGB(38,55,78),5); txt(95,height-35,L"EXPORT",RGB(220,233,249),8,true);
         txt(ROLL_X+12,height-29,L"DOUBLE-CLICK: ADD NOTE     DRAG: MOVE / RESIZE     SPACE: PLAY / PAUSE     DELETE: REMOVE NOTE",RGB(117,139,169),8,false);
         EndPaint(window,&ps);
     }
@@ -804,7 +804,7 @@ namespace
                     SetCapture(window); return 0;
                 }
                 RECT client{}; GetClientRect(window,&client);
-                if(y>=client.bottom-54&&y<=client.bottom-24) {
+                if(y>=client.bottom-43&&y<=client.bottom-17) {
                     if(x>=22&&x<80) SendMessageW(window,WM_COMMAND,ID_IMPORT,0);
                     else if(x>=86&&x<145) SendMessageW(window,WM_COMMAND,ID_EXPORT,0);
                     return 0;
