@@ -44,7 +44,7 @@ namespace
     constexpr int KEY_X = 24;
     constexpr int KEY_W = 118;
     constexpr int ROLL_X = 154;
-    constexpr int ROLL_Y = 154;
+    constexpr int ROLL_Y = 206;
     constexpr int NOTE_ROW = 14;
     constexpr int VISIBLE_KEYS = 36;
     constexpr int TOOLBAR_Y = 18;
@@ -408,90 +408,37 @@ namespace
         g_time += double(FRAME) / SR;
     }
 
-    void draw(HWND window)
-    {
-        PAINTSTRUCT ps; HDC dc = BeginPaint(window, &ps);
-        RECT client{}; GetClientRect(window, &client);
-        const int width = client.right, height = client.bottom;
-        HBRUSH bg = CreateSolidBrush(RGB(10, 15, 27)); FillRect(dc, &client, bg); DeleteObject(bg);
-        SetBkMode(dc, TRANSPARENT);
-        auto fill = [&](int l,int t,int r,int b,COLORREF color,int radius=7) {
-            HBRUSH brush=CreateSolidBrush(color); HPEN pen=CreatePen(PS_SOLID,1,color);
-            auto op=(HGDIOBJ)SelectObject(dc,brush); auto old=(HGDIOBJ)SelectObject(dc,pen);
-            RoundRect(dc,l,t,r,b,radius,radius); SelectObject(dc,old); SelectObject(dc,op); DeleteObject(pen); DeleteObject(brush);
-        };
-        auto txt = [&](int x,int y,const wchar_t* s,COLORREF color,int size=10,bool bold=false) {
-            SetTextColor(dc,color); HFONT font=CreateFontW(-size,0,0,0,bold?FW_SEMIBOLD:FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");
-            auto old=SelectObject(dc,font); TextOutW(dc,x,y,s,lstrlenW(s)); SelectObject(dc,old); DeleteObject(font);
-        };
-        // Header and professional transport strip
-        fill(12,12,width-12,88,RGB(20,29,47),10);
-        txt(28,25,L"MKM",RGB(70,205,235),17,true);
-        txt(78,29,L"VOICE-TO-MIDI  /  STUDIO",RGB(235,241,252),11,true);
-        txt(28,57,L"LIVE TRANSCRIPTION  •  MIDI EDITOR",RGB(133,153,183),8,false);
-        fill(330,23,392,72,RGB(31,47,69)); txt(347,39,L"|◀",RGB(225,235,248),13,true);
-        fill(399,23,461,72,RGB(26,102,91)); txt(417,39,g_playing&&!g_paused?L"Ⅱ":L"▶",RGB(235,255,248),16,true);
-        fill(468,23,530,72,RGB(113,43,55)); txt(488,39,L"■",RGB(255,235,238),16,true);
-        fill(537,23,599,72,g_running?RGB(153,48,57):RGB(45,57,77)); txt(554,39,L"● REC",RGB(255,245,245),10,true);
-        fill(607,23,669,72,g_loopEnabled?RGB(30,104,91):RGB(37,51,73)); txt(617,40,g_loopEnabled?L"LOOP ON":L"LOOP",RGB(225,238,250),9,true);
-        txt(692,27,L"TEMPO",RGB(130,151,181),8,true);
-        wchar_t bpmText[24]; swprintf(bpmText,24,L"%d BPM",g_bpm); txt(692,48,bpmText,RGB(244,248,255),12,true);
-        if(g_running) txt(790,43,L"● RECORDING",RGB(255,110,120),9,true);
-        else if(g_playing&&!g_paused) txt(790,43,L"● PLAYING",RGB(85,230,165),9,true);
-        else txt(790,43,L"● READY",RGB(155,177,204),9,true);
-        // Instrument strip and piano keyboard
-        fill(12,98,KEY_X+KEY_W+8,height-16,RGB(18,27,43),8);
-        txt(25,108,L"INSTRUMENT",RGB(143,164,194),8,true);
-        txt(25,ROLL_Y-14,L"PIANO KEYS",RGB(143,164,194),8,true);
-        const int topPitch=84-g_octaveScroll;
-        for(int row=0;row<VISIBLE_KEYS;++row) {
-            const int pitch=topPitch-row, y=ROLL_Y+row*NOTE_ROW;
-            const int pc=((pitch%12)+12)%12;
-            const bool black=(pc==1||pc==3||pc==6||pc==8||pc==10);
-            const int keyRight=KEY_X+KEY_W;
-            RECT kr{KEY_X,y,keyRight,y+NOTE_ROW-1};
-            HBRUSH kb=CreateSolidBrush(black?RGB(40,49,66):RGB(224,231,241)); FillRect(dc,&kr,kb); DeleteObject(kb);
-            HPEN kp=CreatePen(PS_SOLID,1,RGB(87,103,128)); auto oldp=SelectObject(dc,kp);
-            MoveToEx(dc,KEY_X,y+NOTE_ROW-1,nullptr); LineTo(dc,keyRight,y+NOTE_ROW-1); SelectObject(dc,oldp); DeleteObject(kp);
-            const wchar_t* names[12]={L"C",L"C♯",L"D",L"D♯",L"E",L"F",L"F♯",L"G",L"G♯",L"A",L"A♯",L"B"};
-            SetTextColor(dc,black?RGB(230,237,248):RGB(28,38,55));
-            TextOutW(dc,KEY_X+7,y+1,names[pc],lstrlenW(names[pc]));
-            if(pc==0) { wchar_t oct[12]; swprintf(oct,12,L"  %d",pitch/12-1); TextOutW(dc,KEY_X+39,y+1,oct,lstrlenW(oct)); }
-        }
-        // Piano roll canvas
-        const int rollRight=std::max(ROLL_X+200,width-18);
-        fill(ROLL_X,98,rollRight,height-16,RGB(15,23,38),8);
-        txt(ROLL_X+12,108,L"MIDI PIANO ROLL",RGB(143,164,194),8,true);
-        const int gridTop=ROLL_Y, gridBottom=height-34;
-        for(int row=0;row<VISIBLE_KEYS;++row) {
-            int pitch=topPitch-row, y=gridTop+row*NOTE_ROW;
-            COLORREF line=(pitch%12==0)?RGB(67,86,115):RGB(34,47,68);
-            HPEN pen=CreatePen(PS_SOLID,(pitch%12==0)?2:1,line); auto old=SelectObject(dc,pen);
-            MoveToEx(dc,ROLL_X,y,nullptr); LineTo(dc,rollRight,y); SelectObject(dc,old); DeleteObject(pen);
-        }
-        for(int beat=0;beat<100;++beat) {
-            int x=ROLL_X+beat*(g_pixelsPerSecond*g_bpm/60/4)-g_scrollPixels;
-            if(x<ROLL_X||x>rollRight) continue;
-            HPEN pen=CreatePen(PS_SOLID,(beat%4==0)?2:1,(beat%4==0)?RGB(65,83,112):RGB(35,48,69)); auto old=SelectObject(dc,pen);
-            MoveToEx(dc,x,gridTop,nullptr); LineTo(dc,x,gridBottom); SelectObject(dc,old); DeleteObject(pen);
-        }
-        for(size_t i=0;i<g_notes.size();++i) {
-            const auto& note=g_notes[i];
-            int x=ROLL_X+static_cast<int>(note.start*g_pixelsPerSecond)-g_scrollPixels;
-            int y=gridTop+(topPitch-note.pitch)*NOTE_ROW+2;
-            if(y<gridTop-NOTE_ROW||y>gridBottom) continue;
-            RECT nr{x,y,x+std::max(8,static_cast<int>(note.duration*g_pixelsPerSecond)),y+NOTE_ROW-4};
-            fill(nr.left,nr.top,nr.right,nr.bottom,static_cast<int>(i)==g_selectedNote?RGB(255,184,74):RGB(35,181,215),4);
-        }
-        const double playPosition=g_playElapsed+(g_playing&&!g_paused?(GetTickCount64()-g_playStartedAt)/1000.0*g_playbackSpeed:0.0);
-        if(g_playing||g_paused) {
-            int x=ROLL_X+static_cast<int>(playPosition*g_pixelsPerSecond)-g_scrollPixels;
-            HPEN pen=CreatePen(PS_SOLID,2,RGB(255,88,108)); auto old=SelectObject(dc,pen); MoveToEx(dc,x,gridTop-4,nullptr); LineTo(dc,x,gridBottom); SelectObject(dc,old); DeleteObject(pen);
-        }
-        // Bottom status / editing hint
-        fill(22,height-43,80,height-17,RGB(38,55,78),5); txt(31,height-35,L"IMPORT",RGB(220,233,249),8,true);
-        fill(86,height-43,145,height-17,RGB(38,55,78),5); txt(95,height-35,L"EXPORT",RGB(220,233,249),8,true);
-        txt(ROLL_X+12,height-29,L"DOUBLE-CLICK: ADD NOTE     DRAG: MOVE / RESIZE     SPACE: PLAY / PAUSE     DELETE: REMOVE NOTE",RGB(117,139,169),8,false);
+    void draw(HWND window){
+        PAINTSTRUCT ps;HDC dc=BeginPaint(window,&ps);RECT client{};GetClientRect(window,&client);const int width=client.right,height=client.bottom;
+        HBRUSH bg=CreateSolidBrush(RGB(8,13,24));FillRect(dc,&client,bg);DeleteObject(bg);SetBkMode(dc,TRANSPARENT);
+        auto fill=[&](int l,int t,int r,int b,COLORREF color,int radius=6){HBRUSH br=CreateSolidBrush(color);HPEN pn=CreatePen(PS_SOLID,1,color);auto ob=SelectObject(dc,br);auto op=SelectObject(dc,pn);RoundRect(dc,l,t,r,b,radius,radius);SelectObject(dc,op);SelectObject(dc,ob);DeleteObject(pn);DeleteObject(br);};
+        auto txt=[&](int x,int y,const wchar_t*s,COLORREF color,int size=9,bool bold=false){SetTextColor(dc,color);HFONT ft=CreateFontW(-size,0,0,0,bold?FW_SEMIBOLD:FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");auto old=SelectObject(dc,ft);TextOutW(dc,x,y,s,lstrlenW(s));SelectObject(dc,old);DeleteObject(ft);};
+        fill(12,10,width-12,76,RGB(20,30,49),9);txt(27,22,L"MKM",RGB(73,211,238),18,true);txt(83,25,L"VOICE-TO-MIDI",RGB(240,244,252),12,true);txt(27,51,L"MR. KLEFF MUSIK STUDIO  /  MIDI WORKSPACE",RGB(139,159,189),8);
+        // The two-part transport strip mirrors the Studio Section layout.
+        fill(12,82,width-12,146,RGB(19,29,46),7);fill(19,88,185,140,RGB(27,40,61),5);
+        txt(27,93,L"TEMPO",RGB(135,159,190),7,true);wchar_t bpmText[16];swprintf(bpmText,16,L"%d",g_bpm);fill(77,90,113,111,RGB(9,18,32),3);txt(86,94,bpmText,RGB(245,249,255),11,true);
+        txt(121,93,L"TIME",RGB(135,159,190),7,true);fill(151,90,178,111,RGB(9,18,32),3);txt(157,94,L"4/4",RGB(245,249,255),9,true);
+        fill(27,116,83,135,g_loopEnabled?RGB(23,119,98):RGB(46,63,87),4);txt(39,120,g_loopEnabled?L"LOOP ON":L"LOOP",RGB(238,247,255),8,true);txt(95,120,L"BAR / BEAT",RGB(137,158,188),7);
+        const int by=91,bh=43,bw=76,gap=7,xPlay=201,xPause=xPlay+bw+gap,xStop=xPause+bw+gap,xRec=xStop+bw+gap;
+        fill(xPlay,by,xPlay+bw,by+bh,g_playing&&!g_paused?RGB(22,111,91):RGB(35,65,96),5);txt(xPlay+15,by+7,L"▶",RGB(232,248,255),15,true);txt(xPlay+34,by+15,L"PLAY",RGB(238,245,255),9,true);
+        fill(xPause,by,xPause+bw,by+bh,g_paused?RGB(49,91,137):RGB(35,49,70),5);txt(xPause+12,by+8,L"Ⅱ",RGB(232,241,251),14,true);txt(xPause+33,by+15,L"PAUSE",RGB(232,241,251),8,true);
+        fill(xStop,by,xStop+bw,by+bh,RGB(72,45,58),5);txt(xStop+13,by+9,L"■",RGB(255,228,233),13,true);txt(xStop+34,by+15,L"STOP",RGB(255,237,240),9,true);
+        fill(xRec,by,xRec+84,by+bh,g_running?RGB(166,45,57):RGB(75,42,54),5);txt(xRec+11,by+8,L"●",RGB(255,95,111),15,true);txt(xRec+33,by+15,g_running?L"RECORDING":L"RECORD",RGB(255,235,239),8,true);
+        const int timeX=xRec+98;fill(timeX,by,timeX+126,by+bh,RGB(8,17,30),5);const double pos=g_playElapsed+(g_playing&&!g_paused?(GetTickCount64()-g_playStartedAt)/1000.0*g_playbackSpeed:0.0);
+        wchar_t timeText[32];swprintf(timeText,32,L"%02d:%02d.%02d",int(pos/60),int(pos)%60,int((pos-int(pos))*100));txt(timeX+12,by+7,timeText,RGB(79,224,242),13,true);txt(timeX+13,by+27,L"POSITION",RGB(126,149,180),6);
+        const int statusX=timeX+138;if(g_running)txt(statusX,by+17,L"●  RECORDING",RGB(255,107,119),9,true);else if(g_playing&&!g_paused)txt(statusX,by+17,L"●  PLAYING",RGB(82,229,168),9,true);else if(g_paused)txt(statusX,by+17,L"Ⅱ  PAUSED",RGB(139,188,245),9,true);else txt(statusX,by+17,L"●  READY",RGB(150,174,203),9,true);
+        fill(12,153,KEY_X+KEY_W+8,height-16,RGB(17,26,42),7);txt(25,160,L"INSTRUMENT",RGB(143,165,194),8,true);txt(25,188,L"PIANO KEYS",RGB(143,165,194),8,true);
+        const int topPitch=84-g_octaveScroll;const wchar_t* solfege[12]={L"Do",L"Do#",L"Re",L"Re#",L"Mi",L"Fa",L"Fa#",L"Sol",L"Sol#",L"La",L"La#",L"Ti"};const bool blackPc[12]={false,true,false,true,false,false,true,false,true,false,true,false};
+        // Draw white keys first and overlay shorter black keys.
+        for(int row=0;row<VISIBLE_KEYS;++row){const int pitch=topPitch-row,pc=((pitch%12)+12)%12,y=ROLL_Y+row*NOTE_ROW;if(blackPc[pc])continue;RECT kr{KEY_X,y,KEY_X+KEY_W,y+NOTE_ROW-1};HBRUSH kb=CreateSolidBrush(pc==0?RGB(205,222,239):RGB(233,239,247));FillRect(dc,&kr,kb);DeleteObject(kb);HPEN kp=CreatePen(PS_SOLID,1,RGB(139,155,177));auto old=SelectObject(dc,kp);MoveToEx(dc,KEY_X,y+NOTE_ROW-1,nullptr);LineTo(dc,KEY_X+KEY_W,y+NOTE_ROW-1);SelectObject(dc,old);DeleteObject(kp);txt(KEY_X+7,y+1,solfege[pc],RGB(28,42,62),8,true);if(pc==0){wchar_t oct[12];swprintf(oct,12,L"%d",pitch/12-1);txt(KEY_X+69,y+1,oct,RGB(40,61,88),7,true);}}
+        for(int row=0;row<VISIBLE_KEYS;++row){const int pitch=topPitch-row,pc=((pitch%12)+12)%12,y=ROLL_Y+row*NOTE_ROW;if(!blackPc[pc])continue;fill(KEY_X+43,y,KEY_X+KEY_W,y+NOTE_ROW-1,RGB(27,38,56),2);txt(KEY_X+49,y+1,solfege[pc],RGB(231,240,251),7,true);}
+        const int rollRight=std::max(ROLL_X+200,width-18);fill(ROLL_X,153,rollRight,height-16,RGB(13,21,35),7);txt(ROLL_X+12,160,L"MIDI PIANO ROLL",RGB(143,165,194),8,true);txt(ROLL_X+160,160,L"BEAT GRID  •  SNAP-ALIGNED NOTES",RGB(91,119,154),7);
+        const int gridTop=ROLL_Y,gridBottom=height-34;
+        for(int row=0;row<VISIBLE_KEYS;++row){const int pitch=topPitch-row,pc=((pitch%12)+12)%12,y=gridTop+row*NOTE_ROW;if(blackPc[pc]){HBRUSH sh=CreateSolidBrush(RGB(18,29,45));RECT band{ROLL_X,y,rollRight,y+NOTE_ROW};FillRect(dc,&band,sh);DeleteObject(sh);}HPEN pen=CreatePen(PS_SOLID,pc==0?2:1,pc==0?RGB(79,101,135):RGB(37,51,72));auto old=SelectObject(dc,pen);MoveToEx(dc,ROLL_X,y,nullptr);LineTo(dc,rollRight,y);SelectObject(dc,old);DeleteObject(pen);}
+        const double beatWidth=std::max(8.0,g_pixelsPerSecond*60.0/std::max(30,g_bpm));for(int beat=0;beat<200;++beat){const int x=ROLL_X+static_cast<int>(beat*beatWidth)-g_scrollPixels;if(x<ROLL_X||x>rollRight)continue;const bool bar=(beat%4)==0;HPEN pen=CreatePen(PS_SOLID,bar?2:1,bar?RGB(75,97,132):RGB(39,54,76));auto old=SelectObject(dc,pen);MoveToEx(dc,x,gridTop,nullptr);LineTo(dc,x,gridBottom);SelectObject(dc,old);DeleteObject(pen);if(bar){wchar_t n[12];swprintf(n,12,L"%d",beat/4+1);txt(x+3,gridTop-13,n,RGB(116,141,174),7);}}
+        for(size_t i=0;i<g_notes.size();++i){const auto& note=g_notes[i];const int x=ROLL_X+static_cast<int>(note.start*g_pixelsPerSecond)-g_scrollPixels;const int y=gridTop+(topPitch-note.pitch)*NOTE_ROW+2;if(y<gridTop-NOTE_ROW||y>gridBottom)continue;const int nw=std::max(8,static_cast<int>(note.duration*g_pixelsPerSecond));fill(x,y,x+nw,y+NOTE_ROW-3,static_cast<int>(i)==g_selectedNote?RGB(255,184,74):RGB(35,181,215),3);if(nw>28){const int pc=((note.pitch%12)+12)%12;txt(x+4,y+1,solfege[pc],RGB(8,28,43),7,true);}}
+        if(g_playing||g_paused){const int x=ROLL_X+static_cast<int>(pos*g_pixelsPerSecond)-g_scrollPixels;HPEN pen=CreatePen(PS_SOLID,2,RGB(255,87,108));auto old=SelectObject(dc,pen);MoveToEx(dc,x,gridTop-2,nullptr);LineTo(dc,x,gridBottom);SelectObject(dc,old);DeleteObject(pen);}
+        fill(22,height-43,80,height-17,RGB(38,55,78),5);txt(31,height-35,L"IMPORT",RGB(220,233,249),8,true);fill(86,height-43,145,height-17,RGB(38,55,78),5);txt(95,height-35,L"EXPORT",RGB(220,233,249),8,true);txt(ROLL_X+12,height-29,L"DOUBLE-CLICK: ADD NOTE     DRAG: MOVE / RESIZE     SPACE: PLAY / PAUSE     DELETE: REMOVE NOTE",RGB(117,139,169),8);
         EndPaint(window,&ps);
     }
 
@@ -507,7 +454,7 @@ namespace
             case WM_CREATE:
                 g_instrumentCombo = CreateWindowW(WC_COMBOBOXW,L"",
                     WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST|WS_VSCROLL,
-                    24,124,118,190,window,(HMENU)ID_INSTRUMENT,nullptr,nullptr);
+                    24,174,118,190,window,(HMENU)ID_INSTRUMENT,nullptr,nullptr);
                 for(const wchar_t* item : {L"Grand Piano",L"Electric Piano",L"Organ",L"Synth Lead",L"Guitar",L"Bass",L"Drum Kit"})
                     SendMessageW(g_instrumentCombo,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(item));
                 SendMessageW(g_instrumentCombo,CB_SETCURSEL,0,0);
@@ -787,14 +734,7 @@ namespace
             {
                 const int x=GET_X_LPARAM(lParam), y=GET_Y_LPARAM(lParam);
                 // Studio transport hit areas
-                if(y>=23&&y<=76) {
-                    if(x>=330&&x<392) stopPlayback();
-                    else if(x>=399&&x<461) { if(g_paused){g_paused=false;g_playStartedAt=GetTickCount64();} else if(g_playing) pausePlayback(); else beginPlayback(); }
-                    else if(x>=468&&x<530) stopPlayback();
-                    else if(x>=537&&x<599) { if(g_running) stop(); else start(); }
-                    else if(x>=607&&x<669) g_loopEnabled=!g_loopEnabled;
-                    InvalidateRect(window,nullptr,FALSE); return 0;
-                }
+                if(y>=88&&y<=140) { const int xp=201,bw=76,gap=7,xq=xp+bw+gap,xs=xq+bw+gap,xr=xs+bw+gap; if(x>=27&&x<84)g_loopEnabled=!g_loopEnabled; else if(x>=xp&&x<xp+bw){if(g_paused){g_paused=false;g_playStartedAt=GetTickCount64();}else beginPlayback();}else if(x>=xq&&x<xq+bw)pausePlayback();else if(x>=xs&&x<xs+bw)stopPlayback();else if(x>=xr&&x<xr+84){if(g_running)stop();else start();}InvalidateRect(window,nullptr,FALSE);return 0;}
                 // Audition the selected instrument from the left piano keyboard.
                 if(x>=KEY_X&&x<=KEY_X+KEY_W&&y>=ROLL_Y&&y<ROLL_Y+VISIBLE_KEYS*NOTE_ROW) {
                     const int pitch=std::clamp(84-g_octaveScroll-(y-ROLL_Y)/NOTE_ROW,0,127);
