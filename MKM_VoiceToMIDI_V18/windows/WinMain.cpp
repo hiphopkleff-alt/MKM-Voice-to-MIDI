@@ -44,8 +44,8 @@ namespace
     constexpr int KEY_X = 24;
     constexpr int KEY_W = 118;
     constexpr int ROLL_X = 154;
-    constexpr int ROLL_Y = 206;
-    constexpr int NOTE_ROW = 14;
+    constexpr int ROLL_Y = 214;
+    constexpr int NOTE_ROW = 12;
     constexpr int VISIBLE_KEYS = 36;
     constexpr int TOOLBAR_Y = 18;
     constexpr int TOOLBAR_H = 58;
@@ -427,7 +427,7 @@ namespace
         const int timeX=xRec+98;fill(timeX,by,timeX+126,by+bh,RGB(8,17,30),5);const double pos=g_playElapsed+(g_playing&&!g_paused?(GetTickCount64()-g_playStartedAt)/1000.0*g_playbackSpeed:0.0);
         wchar_t timeText[32];swprintf(timeText,32,L"%02d:%02d.%02d",int(pos/60),int(pos)%60,int((pos-int(pos))*100));txt(timeX+12,by+7,timeText,RGB(79,224,242),13,true);txt(timeX+13,by+27,L"POSITION",RGB(126,149,180),6);
         const int statusX=timeX+138;if(g_running)txt(statusX,by+17,L"●  RECORDING",RGB(255,107,119),9,true);else if(g_playing&&!g_paused)txt(statusX,by+17,L"●  PLAYING",RGB(82,229,168),9,true);else if(g_paused)txt(statusX,by+17,L"Ⅱ  PAUSED",RGB(139,188,245),9,true);else txt(statusX,by+17,L"●  READY",RGB(150,174,203),9,true);
-        fill(12,153,KEY_X+KEY_W+8,height-16,RGB(17,26,42),7);txt(25,160,L"INSTRUMENT",RGB(143,165,194),8,true);txt(25,188,L"PIANO KEYS",RGB(143,165,194),8,true);
+        fill(12,153,KEY_X+KEY_W+8,height-16,RGB(17,26,42),7);txt(25,160,L"INSTRUMENT",RGB(143,165,194),8,true);txt(25,198,L"PIANO KEYS",RGB(143,165,194),8,true);
         const int topPitch=84-g_octaveScroll;const wchar_t* solfege[12]={L"Do",L"Do#",L"Re",L"Re#",L"Mi",L"Fa",L"Fa#",L"Sol",L"Sol#",L"La",L"La#",L"Ti"};const bool blackPc[12]={false,true,false,true,false,false,true,false,true,false,true,false};
         // Draw white keys first and overlay shorter black keys.
         for(int row=0;row<VISIBLE_KEYS;++row){const int pitch=topPitch-row,pc=((pitch%12)+12)%12,y=ROLL_Y+row*NOTE_ROW;if(blackPc[pc])continue;RECT kr{KEY_X,y,KEY_X+KEY_W,y+NOTE_ROW-1};HBRUSH kb=CreateSolidBrush(pc==0?RGB(205,222,239):RGB(233,239,247));FillRect(dc,&kr,kb);DeleteObject(kb);HPEN kp=CreatePen(PS_SOLID,1,RGB(139,155,177));auto old=SelectObject(dc,kp);MoveToEx(dc,KEY_X,y+NOTE_ROW-1,nullptr);LineTo(dc,KEY_X+KEY_W,y+NOTE_ROW-1);SelectObject(dc,old);DeleteObject(kp);txt(KEY_X+7,y+1,solfege[pc],RGB(28,42,62),8,true);if(pc==0){wchar_t oct[12];swprintf(oct,12,L"%d",pitch/12-1);txt(KEY_X+69,y+1,oct,RGB(40,61,88),7,true);}}
@@ -734,7 +734,7 @@ namespace
             {
                 const int x=GET_X_LPARAM(lParam), y=GET_Y_LPARAM(lParam);
                 // Studio transport hit areas
-                if(y>=88&&y<=140) { const int xp=201,bw=76,gap=7,xq=xp+bw+gap,xs=xq+bw+gap,xr=xs+bw+gap; if(x>=27&&x<84)g_loopEnabled=!g_loopEnabled; else if(x>=xp&&x<xp+bw){if(g_paused){g_paused=false;g_playStartedAt=GetTickCount64();}else beginPlayback();}else if(x>=xq&&x<xq+bw)pausePlayback();else if(x>=xs&&x<xs+bw)stopPlayback();else if(x>=xr&&x<xr+84){if(g_running)stop();else start();}InvalidateRect(window,nullptr,FALSE);return 0;}
+                if(y>=88&&y<=140) { const int xp=201,bw=76,gap=7,xq=xp+bw+gap,xs=xq+bw+gap,xr=xs+bw+gap; if(x>=27&&x<84)g_loopEnabled=!g_loopEnabled; else if(x>=77&&x<113&&y>=90&&y<112)g_bpm=std::clamp(g_bpm+(x<95?-1:1),30,300); else if(x>=xp&&x<xp+bw){if(g_paused){g_paused=false;g_playStartedAt=GetTickCount64();}else beginPlayback();}else if(x>=xq&&x<xq+bw)pausePlayback();else if(x>=xs&&x<xs+bw)stopPlayback();else if(x>=xr&&x<xr+84){if(g_running)stop();else start();}InvalidateRect(window,nullptr,FALSE);return 0;}
                 // Audition the selected instrument from the left piano keyboard.
                 if(x>=KEY_X&&x<=KEY_X+KEY_W&&y>=ROLL_Y&&y<ROLL_Y+VISIBLE_KEYS*NOTE_ROW) {
                     const int pitch=std::clamp(84-g_octaveScroll-(y-ROLL_Y)/NOTE_ROW,0,127);
