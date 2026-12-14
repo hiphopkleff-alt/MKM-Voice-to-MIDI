@@ -14,6 +14,7 @@
 
 #include <vector>
 #include <mutex>
+#include <atomic>
 #include <string>
 #include <algorithm>
 #include <cmath>
@@ -55,7 +56,7 @@ namespace
     mkm::NoteAssembler g_assembler;
 
     double g_time = 0;
-    bool g_running = false;
+    std::atomic<bool> g_running{false};
     int g_bpm = 120;
     int g_pixelsPerSecond = 100;
     int g_scrollPixels = 0;
@@ -200,29 +201,73 @@ namespace
             }
         }
 
+        // Do not re-queue buffers once Stop has been requested. Re-queueing
+        // during waveInReset can keep the capture device alive indefinitely.
         hdr->dwBytesRecorded = 0;
-
-        waveInAddBuffer(
-            h,
-            hdr,
-            sizeof(WAVEHDR)
-        );
+        if (g_running.load(std::memory_order_acquire))
+        {
+            waveInAddBuffer(h, hdr, sizeof(WAVEHDR));
+        }
     }
 
     void stop()
     {
-        const bool wasRunning = g_running;
+        // Flip this before stopping/resetting the device so callbacks cannot
+        // re-queue buffers while Windows is trying to drain the capture queue.
+        const bool wasRunning = g_running.exchange(false, std::memory_order_acq_rel);
         if (g_in)
         {
-            waveInStop(g_in);
-            waveInReset(g_in);
-            waveInClose(g_in);
+            HWAVEIN input = g_in;
+            waveInStop(input);
+            waveInReset(input);
 
+            // Reset returns all queued headers. They must be unprepared before
+            // the input handle is closed.
+            for (int i = 0; i < 4; ++i)
+            {
+                if (g_hdr[i].dwFlags & WHDR_PREPARED)
+                    waveInUnprepareHeader(input, &g_hdr[i], sizeof(WAVEHDR));
+            }
+
+            waveInClose(input);
             g_in = nullptr;
         }
 
-        g_running = false;
-        if (wasRunning) { g_assembler.finish(); g_notes = g_assembler.notes(); }
+        if (wasRunning)
+        {
+            // Process any complete frames that arrived just before Stop.
+            for (;;)
+            {
+                size_t available = 0;
+                {
+                    std::lock_guard<std::mutex> lock(g_mutex);
+                    available = g_audio.size() - g_read;
+                }
+                if (available < FRAME) break;
+                process();
+            }
+
+            // Analyse the final partial frame too, padding only the analysis
+            // buffer; the note timeline advances by the real sample count.
+            std::vector<float> tail;
+            {
+                std::lock_guard<std::mutex> lock(g_mutex);
+                if (g_read < g_audio.size())
+                    tail.assign(g_audio.begin() + g_read, g_audio.end());
+                g_read = g_audio.size();
+            }
+            if (!tail.empty())
+            {
+                const double realDuration = static_cast<double>(tail.size()) / SR;
+                tail.resize(FRAME, 0.0f);
+                auto pitch = g_tracker.analyze(tail.data(), FRAME, g_time);
+                g_assembler.push(pitch);
+                g_time += realDuration;
+            }
+
+            g_assembler.finish();
+            g_notes = g_assembler.notes();
+        }
     }
 
     void start()
