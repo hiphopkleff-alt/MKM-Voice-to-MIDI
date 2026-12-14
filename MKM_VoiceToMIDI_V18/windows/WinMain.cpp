@@ -121,7 +121,7 @@ namespace
         g_midiChannel = (g_instrument == 6) ? 9 : 0;
         if (g_midiOut) {
             const unsigned char programs[] = {0, 4, 16, 81, 24, 32, 0};
-            midiOutShortMsg(g_midiOut, 0xC0 | (DWORD(g_midiChannel) << 4) | (DWORD(programs[g_instrument]) << 8));
+            midiOutShortMsg(g_midiOut, 0xC0 | DWORD(g_midiChannel) | (DWORD(programs[g_instrument]) << 8));
         }
     }
 
@@ -487,7 +487,9 @@ namespace
             HPEN pen=CreatePen(PS_SOLID,2,RGB(255,88,108)); auto old=SelectObject(dc,pen); MoveToEx(dc,x,gridTop-4,nullptr); LineTo(dc,x,gridBottom); SelectObject(dc,old); DeleteObject(pen);
         }
         // Bottom status / editing hint
-        txt(25,height-29,L"DOUBLE-CLICK: ADD NOTE     DRAG: MOVE / RESIZE     SPACE: PLAY / PAUSE     DELETE: REMOVE NOTE",RGB(117,139,169),8,false);
+        fill(22,height-54,80,height-24,RGB(38,55,78),5); txt(31,height-45,L"IMPORT",RGB(220,233,249),8,true);
+        fill(86,height-54,145,height-24,RGB(38,55,78),5); txt(95,height-45,L"EXPORT",RGB(220,233,249),8,true);
+        txt(ROLL_X+12,height-29,L"DOUBLE-CLICK: ADD NOTE     DRAG: MOVE / RESIZE     SPACE: PLAY / PAUSE     DELETE: REMOVE NOTE",RGB(117,139,169),8,false);
         EndPaint(window,&ps);
     }
 
@@ -801,8 +803,12 @@ namespace
                     }
                     SetCapture(window); return 0;
                 }
-                // Import / export shortcuts at the lower left edge.
-                if(y>GetSystemMetrics(SM_CYSCREEN)-130 && x<KEY_X+KEY_W) { return 0; }
+                RECT client{}; GetClientRect(window,&client);
+                if(y>=client.bottom-54&&y<=client.bottom-24) {
+                    if(x>=22&&x<80) SendMessageW(window,WM_COMMAND,ID_IMPORT,0);
+                    else if(x>=86&&x<145) SendMessageW(window,WM_COMMAND,ID_EXPORT,0);
+                    return 0;
+                }
                 const int topPitch=84-g_octaveScroll;
                 g_selectedNote=-1;
                 for(int i=static_cast<int>(g_notes.size())-1;i>=0;--i) {
@@ -823,9 +829,9 @@ namespace
                     int dy = GET_Y_LPARAM(lParam) - g_dragOrigin.y;
                     auto& note = g_notes[static_cast<size_t>(g_selectedNote)];
                     const int originalWidth = std::max(8, static_cast<int>(g_dragOriginal.duration * g_pixelsPerSecond));
-                    if (g_dragOrigin.x >= 90 + static_cast<int>(g_dragOriginal.start * g_pixelsPerSecond) - g_scrollPixels + originalWidth - 8)
+                    if (g_dragOrigin.x >= ROLL_X + static_cast<int>(g_dragOriginal.start * g_pixelsPerSecond) - g_scrollPixels + originalWidth - 8)
                         note.duration = std::max(0.04, g_dragOriginal.duration + double(dx) / g_pixelsPerSecond);
-                    else { note.start = std::max(0.0, g_dragOriginal.start + double(dx) / g_pixelsPerSecond); note.pitch = std::clamp(g_dragOriginal.pitch - static_cast<int>(std::round(double(dy) / 18.0)), 0, 127); }
+                    else { note.start = std::max(0.0, g_dragOriginal.start + double(dx) / g_pixelsPerSecond); note.pitch = std::clamp(g_dragOriginal.pitch - static_cast<int>(std::round(double(dy) / NOTE_ROW)), 0, 127); }
                     InvalidateRect(window, nullptr, FALSE); return 0;
                 }
                 break;
