@@ -78,6 +78,7 @@ namespace
     int g_auditionPitch = -1;
     HWND g_instrumentCombo = nullptr;
     int g_midiChannel = 0;
+    bool g_loopEnabled = false;
 
     HMIDIOUT g_midiOut = nullptr;
     bool g_playing = false;
@@ -137,6 +138,7 @@ namespace
             g_midiOut = nullptr;
             return;
         }
+        selectInstrument(g_instrument);
         silenceMidi();
         g_noteActive.assign(g_notes.size(), false);
         g_playElapsed = 0.0;
@@ -180,7 +182,7 @@ namespace
             }
             endTime = std::max(endTime, note.start + note.duration);
         }
-        if (elapsed >= endTime && endTime > 0.0) stopPlayback();
+        if (elapsed >= endTime && endTime > 0.0) { if (g_loopEnabled) { g_playElapsed=0.0; g_playStartedAt=GetTickCount64(); } else stopPlayback(); }
     }
 
     void CALLBACK waveCallback(
@@ -431,7 +433,7 @@ namespace
         fill(399,23,461,72,RGB(26,102,91)); txt(417,39,g_playing&&!g_paused?L"Ⅱ":L"▶",RGB(235,255,248),16,true);
         fill(468,23,530,72,RGB(113,43,55)); txt(488,39,L"■",RGB(255,235,238),16,true);
         fill(537,23,599,72,g_running?RGB(153,48,57):RGB(45,57,77)); txt(554,39,L"● REC",RGB(255,245,245),10,true);
-        fill(607,23,669,72,RGB(37,51,73)); txt(621,40,L"LOOP",RGB(210,222,240),10,true);
+        fill(607,23,669,72,g_loopEnabled?RGB(30,104,91):RGB(37,51,73)); txt(617,40,g_loopEnabled?L"LOOP ON":L"LOOP",RGB(225,238,250),9,true);
         txt(692,27,L"TEMPO",RGB(130,151,181),8,true);
         wchar_t bpmText[24]; swprintf(bpmText,24,L"%d BPM",g_bpm); txt(692,48,bpmText,RGB(244,248,255),12,true);
         if(g_running) txt(790,43,L"● RECORDING",RGB(255,110,120),9,true);
@@ -790,6 +792,7 @@ namespace
                     else if(x>=399&&x<461) { if(g_paused){g_paused=false;g_playStartedAt=GetTickCount64();} else if(g_playing) pausePlayback(); else beginPlayback(); }
                     else if(x>=468&&x<530) stopPlayback();
                     else if(x>=537&&x<599) { if(g_running) stop(); else start(); }
+                    else if(x>=607&&x<669) g_loopEnabled=!g_loopEnabled;
                     InvalidateRect(window,nullptr,FALSE); return 0;
                 }
                 // Audition the selected instrument from the left piano keyboard.
