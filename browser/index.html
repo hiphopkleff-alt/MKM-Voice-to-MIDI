@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MKM Voice-to-MIDI</title>
+<style>
+:root{color-scheme:dark;--bg:#0a1020;--panel:#141f34;--line:#2a3b59;--text:#edf4ff;--muted:#91a6c5;--cyan:#43d7e8;--green:#29c89a;--red:#ef6678}
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(135deg,#0b1428,#101b30);color:var(--text);font:14px/1.45 system-ui,Segoe UI,sans-serif}
+header{padding:20px clamp(16px,4vw,44px);display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);background:#101a2c}
+h1{font-size:20px;margin:0;letter-spacing:.04em}header small{color:var(--muted)}
+main{max-width:1250px;margin:auto;padding:22px clamp(12px,3vw,30px) 50px}
+.panel{background:rgba(20,31,52,.94);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:16px;box-shadow:0 12px 30px #0003}
+.controls{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.btn{border:1px solid #3c5578;background:#233653;color:var(--text);padding:11px 17px;border-radius:9px;font-weight:650;cursor:pointer}.btn:disabled{opacity:.45;cursor:not-allowed}.record{background:#672b42;border-color:#a54b67}.play{background:#12604f;border-color:#249b7e}.primary{background:#14566b;border-color:#2c9eb7}
+.status{margin-left:auto;color:var(--muted)}#pitch{font-size:27px;font-weight:750;color:var(--cyan)}.meter{height:8px;background:#0b1424;border-radius:10px;overflow:hidden;margin-top:9px}.meter span{display:block;height:100%;width:0;background:linear-gradient(90deg,#28b88e,#48d9e8)}
+.grid{display:grid;grid-template-columns:1fr 250px;gap:14px}.rollwrap{overflow:auto;background:#0b1424;border:1px solid var(--line);border-radius:10px}canvas{display:block;min-width:720px;width:100%;height:340px}
+.side h3{margin:0 0 12px;font-size:14px}.side p{color:var(--muted);font-size:12px}.readout{font-size:12px;color:var(--muted);margin-top:8px}
+table{width:100%;border-collapse:collapse;font-size:12px}td,th{text-align:left;padding:7px;border-bottom:1px solid #263752}th{color:var(--muted)}
+.notice{color:var(--muted);font-size:12px}.foot{font-size:12px;color:var(--muted);text-align:center;margin-top:24px}
+@media(max-width:760px){.grid{grid-template-columns:1fr}.status{width:100%;margin:4px 0 0}.side{display:grid;grid-template-columns:1fr 1fr;gap:10px}.side h3{grid-column:1/-1}}
+</style>
+</head>
+<body>
+<header><div><h1>MKM VOICE-TO-MIDI</h1><small>Live melody capture · piano roll · playback</small></div><small>Browser test</small></header>
+<main>
+<section class="panel">
+ <div class="controls">
+  <button class="btn record" id="record">● Start recording</button>
+  <button class="btn play" id="play" disabled>▶ Play melody</button>
+  <button class="btn" id="stop">■ Stop</button>
+  <button class="btn" id="clear">Clear notes</button>
+  <button class="btn primary" id="export" disabled>Export MIDI</button>
+  <span class="status" id="status">Microphone not started</span>
+ </div>
+ <div style="display:flex;align-items:end;gap:22px;margin-top:16px;flex-wrap:wrap">
+  <div><div class="notice">DETECTED NOTE</div><div id="pitch">—</div></div>
+  <div style="flex:1;min-width:180px"><div class="notice">INPUT LEVEL</div><div class="meter"><span id="meter"></span></div></div>
+  <div><div class="notice">NOTES CAPTURED</div><strong id="count">0</strong></div>
+ </div>
+ <p class="notice">Allow microphone access when your browser asks. Hum one note at a time, then change notes clearly. Use headphones to reduce speaker feedback.</p>
+</section>
+<section class="panel">
+ <div class="grid">
+  <div><div class="controls" style="justify-content:space-between;margin-bottom:10px"><strong>PIANO ROLL</strong><span class="notice">Recorded notes appear here</span></div>
+   <div class="rollwrap"><canvas id="roll" width="1100" height="340"></canvas></div>
+  </div>
+  <aside class="side">
+   <div><h3>Playback</h3><p>Playback uses the exact MIDI pitches and note lengths captured in this session, using a built-in browser tone.</p><label class="notice">Tempo <strong id="tempoLabel">120 BPM</strong></label><input id="tempo" type="range" min="60" max="180" value="120" style="width:100%"></div>
+   <div><h3>Captured notes</h3><div style="max-height:235px;overflow:auto"><table><thead><tr><th>Note</th><th>Start</th><th>Length</th></tr></thead><tbody id="notes"><tr><td colspan="3">No notes yet</td></tr></tbody></table></div></div>
+  </aside>
+ </div>
+</section>
+<div class="foot">Microphone audio is processed locally in this browser session. It is not uploaded to a server. This is an experimental browser test, not the final desktop application.</div>
+</main>
+<script>
+(()=>{
+const $=id=>document.getElementById(id), canvas=$('roll'),ctx=canvas.getContext('2d');
+let audioCtx=null,stream=null,source=null,analyser=null,raf=0,recording=false,notes=[],current=null,lastPitch=-1,lastChange=0,started=0,playNodes=[];
+const A4=440;
+function noteName(m){return ['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'][((m%12)+12)%12]+(Math.floor(m/12)-1)}
+function freqToMidi(f){return Math.round(69+12*Math.log2(f/A4))}
+function detect(buf,sr){
+ let rms=0;for(let i=0;i<buf.length;i++)rms+=buf[i]*buf[i];rms=Math.sqrt(rms/buf.length);if(rms<.012)return {m:-1,rms};
+ let bestLag=-1,best=0;const min=Math.floor(sr/1000),max=Math.min(Math.floor(sr/65),buf.length/2);
+ for(let lag=min;lag<=max;lag++){let corr=0,a=0,b=0;for(let i=0;i<buf.length-lag;i+=2){const x=buf[i],y=buf[i+lag];corr+=x*y;a+=x*x;b+=y*y}const score=corr/Math.sqrt((a*b)||1);if(score>best){best=score;bestLag=lag}}
+ if(bestLag<0||best<.72)return {m:-1,rms};const hz=sr/bestLag;if(hz<65||hz>1000)return {m:-1,rms};return {m:freqToMidi(hz),rms};
+}
+function draw(){
+ const W=canvas.width,H=canvas.height,row=12,top=84,sec= Math.max(5,notes.reduce((v,n)=>Math.max(v,n.start+n.duration),0)+1),px=Math.max(85,(W-55)/sec);
+ ctx.clearRect(0,0,W,H);ctx.fillStyle='#0b1424';ctx.fillRect(0,0,W,H);
+ for(let i=0;i<36;i++){let m=top-i;const y=i*row;ctx.fillStyle=m%12===1||m%12===3||m%12===6||m%12===8||m%12===10?'#111e32':'#17253b';ctx.fillRect(0,y,W,row);ctx.strokeStyle='#263752';ctx.beginPath();ctx.moveTo(0,y+row);ctx.lineTo(W,y+row);ctx.stroke();if(m%12===0){ctx.fillStyle='#91a6c5';ctx.font='10px system-ui';ctx.fillText(noteName(m),5,y+10)}}
+ for(let t=0;t<sec;t+=.25){const x=55+t*px;ctx.strokeStyle=(Math.round(t*4)%4===0)?'#435979':'#243650';ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke()}
+ notes.forEach(n=>{const y=(top-n.pitch)*row;ctx.fillStyle='#29c89a';ctx.fillRect(55+n.start*px,y+1,Math.max(5,n.duration*px),row-2);ctx.fillStyle='#06251e';ctx.font='10px system-ui';ctx.fillText(noteName(n.pitch),58+n.start*px,y+10)});
+ $('count').textContent=notes.length;$('play').disabled=!notes.length;$('export').disabled=!notes.length;
+ $('notes').innerHTML=notes.length?notes.map(n=>'<tr><td>'+noteName(n.pitch)+'</td><td>'+n.start.toFixed(2)+'s</td><td>'+n.duration.toFixed(2)+'s</td></tr>').join(''):'<tr><td colspan="3">No notes yet</td></tr>';
+}
+function finishNote(t){if(current){current.duration=Math.max(.09,t-current.start);if(current.duration>=.09)notes.push(current);current=null;draw()}}
+async function start(){
+ try{
+  audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();await audioCtx.resume();
+  stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+  source=audioCtx.createMediaStreamSource(stream);analyser=audioCtx.createAnalyser();analyser.fftSize=4096;source.connect(analyser);
+  recording=true;started=audioCtx.currentTime;lastPitch=-1;lastChange=started;$('record').textContent='● Stop recording';$('status').textContent='Listening to microphone…';loop();
+ }catch(e){$('status').textContent='Microphone unavailable: '+e.message}
+}
+function loop(){
+ if(!recording)return;const data=new Float32Array(analyser.fftSize);analyser.getFloatTimeDomainData(data);const d=detect(data,audioCtx.sampleRate);$('meter').style.width=Math.min(100,d.rms*450)+'%';
+ const t=audioCtx.currentTime-started;$('pitch').textContent=d.m>=0?noteName(d.m):'—';
+ if(d.m!==lastPitch){if(d.m>=0){if(lastPitch>=0)finishNote(t);else if(current)finishNote(t);current={pitch:d.m,start:Math.max(0,t-.045),duration:0,velocity:100};lastPitch=d.m;lastChange=t}else{if(lastPitch>=0){finishNote(t);lastPitch=-1}}}
+ raf=requestAnimationFrame(loop)
+}
+function stop(){if(recording){recording=false;cancelAnimationFrame(raf);finishNote(audioCtx.currentTime-started);lastPitch=-1;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;source=null;analyser=null;$('record').textContent='● Start recording';$('status').textContent='Recording stopped';$('pitch').textContent='—';$('meter').style.width='0%'}}
+function stopPlay(){playNodes.forEach(n=>{try{n.stop()}catch{}});playNodes=[]}
+function play(){if(!notes.length)return;stop();stopPlay();audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();audioCtx.resume();const tempo=+$('tempo').value/120,base=audioCtx.currentTime+.08;notes.forEach(n=>{const osc=audioCtx.createOscillator(),gain=audioCtx.createGain();osc.type='triangle';osc.frequency.value=440*Math.pow(2,(n.pitch-69)/12);const s=base+n.start/tempo,e=s+n.duration/tempo;gain.gain.setValueAtTime(.0001,s);gain.gain.exponentialRampToValueAtTime(.22,s+.015);gain.gain.setValueAtTime(.18,Math.max(s+.02,e-.025));gain.gain.exponentialRampToValueAtTime(.0001,e);osc.connect(gain);gain.connect(audioCtx.destination);osc.start(s);osc.stop(e+.03);playNodes.push(osc)});$('status').textContent='Playing captured melody'}
+function vlq(v){let b=[v&127];while((v>>=7)){b.unshift((v&127)|128)}return b}
+function exportMidi(){const ev=[];notes.forEach(n=>{const st=Math.round(n.start*960),en=Math.round((n.start+n.duration)*960);ev.push({t:st,b:[0x90,n.pitch,100]},{t:en,b:[0x80,n.pitch,0]})});ev.sort((a,b)=>a.t-b.t||(a.b[0]-b.b[0]));let track=[],prev=0;ev.forEach(e=>{track.push(...vlq(e.t-prev),...e.b);prev=e.t});track.push(0,255,47,0);const be=(n)=>[(n>>>24)&255,(n>>>16)&255,(n>>>8)&255,n&255];const bytes=[...Array.from('MThd').map(c=>c.charCodeAt(0)),0,0,0,6,0,0,0,1,1,224,...Array.from('MTrk').map(c=>c.charCodeAt(0)),...be(track.length),...track];const blob=new Blob([new Uint8Array(bytes)],{type:'audio/midi'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='MKM-melody.mid';a.click();URL.revokeObjectURL(a.href)}
+$('record').onclick=()=>recording?stop():start();$('stop').onclick=()=>{stop();stopPlay()};$('play').onclick=play;$('clear').onclick=()=>{stop();stopPlay();notes=[];draw();$('status').textContent='Notes cleared'};$('export').onclick=exportMidi;$('tempo').oninput=e=>$('tempoLabel').textContent=e.target.value+' BPM';
+draw();
+})();
+</script>
+</body></html>
