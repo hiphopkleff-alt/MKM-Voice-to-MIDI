@@ -44,7 +44,7 @@ table{width:100%;border-collapse:collapse;font-size:12px}td,th{text-align:left;p
    <div class="rollwrap"><canvas id="pianoKeys" class="piano-keys" width="56" height="340" aria-label="Piano keyboard"></canvas><div class="rollscroll"><canvas id="roll" class="rollcanvas" width="1100" height="340"></canvas></div></div>
   </div>
   <aside class="side">
-   <div><h3>Playback</h3><p>Playback uses the exact MIDI pitches and note lengths captured in this session, using a built-in browser tone.</p><label class="notice">Tempo <strong id="tempoLabel">120 BPM</strong></label><input id="tempo" type="range" min="60" max="180" value="120" style="width:100%"></div>
+   <div><h3>Instrument</h3><label class="notice" for="instrument">Choose playback sound</label><select id="instrument" style="display:block;width:100%;margin:6px 0 12px;padding:10px;border-radius:8px;background:#0b1424;color:#edf4ff;border:1px solid #3c5578"><option value="melody">Melody · soft keys</option><option value="drum">Drums · kit</option><option value="guitar">Guitar · plucked</option></select><p id="instrumentHelp" class="notice">Soft keyboard-style synthesized tone.</p><label class="notice">Tempo <strong id="tempoLabel">120 BPM</strong></label><input id="tempo" type="range" min="60" max="180" value="120" style="width:100%"></div>
    <div><h3>Captured notes</h3><div style="max-height:235px;overflow:auto"><table><thead><tr><th>Note</th><th>Start</th><th>Length</th></tr></thead><tbody id="notes"><tr><td colspan="3">No notes yet</td></tr></tbody></table></div></div>
   </aside>
  </div>
@@ -120,10 +120,49 @@ function loop(){
 }
 function stop(){if(recording){recording=false;cancelAnimationFrame(raf);finishNote(audioCtx.currentTime-started);lastPitch=-1;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;source=null;analyser=null;$('record').textContent='● Start recording';$('status').textContent='Recording stopped';$('pitch').textContent='—';$('meter').style.width='0%'}}
 function stopPlay(){playNodes.forEach(n=>{try{n.stop()}catch{}});playNodes=[]}
-function play(){if(!notes.length)return;stop();stopPlay();audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();audioCtx.resume();const tempo=+$('tempo').value/120,base=audioCtx.currentTime+.08;notes.forEach(n=>{const osc=audioCtx.createOscillator(),gain=audioCtx.createGain();osc.type='triangle';osc.frequency.value=440*Math.pow(2,(n.pitch-69)/12);const s=base+n.start/tempo,e=s+n.duration/tempo;gain.gain.setValueAtTime(.0001,s);gain.gain.exponentialRampToValueAtTime(.22,s+.015);gain.gain.setValueAtTime(.18,Math.max(s+.02,e-.025));gain.gain.exponentialRampToValueAtTime(.0001,e);osc.connect(gain);gain.connect(audioCtx.destination);osc.start(s);osc.stop(e+.03);playNodes.push(osc)});$('status').textContent='Playing captured melody'}
+function play(){
+ if(!notes.length)return;
+ stop();stopPlay();
+ audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();
+ audioCtx.resume();
+ const tempo=+$('tempo').value/120,base=audioCtx.currentTime+.08,mode=$('instrument').value;
+ const master=audioCtx.createGain();master.gain.value=.72;master.connect(audioCtx.destination);
+ function envelope(g,s,e,peak){g.gain.setValueAtTime(.0001,s);g.gain.exponentialRampToValueAtTime(peak,s+.012);g.gain.setValueAtTime(peak*.72,Math.max(s+.02,e-.035));g.gain.exponentialRampToValueAtTime(.0001,Math.max(s+.025,e))}
+ function tone(freq,s,e,type,peak,filterHz){
+  const osc=audioCtx.createOscillator(),g=audioCtx.createGain(),filter=audioCtx.createBiquadFilter();
+  osc.type=type;osc.frequency.setValueAtTime(freq,s);filter.type='lowpass';filter.frequency.value=filterHz;
+  envelope(g,s,e,peak);osc.connect(filter);filter.connect(g);g.connect(master);osc.start(s);osc.stop(e+.04);playNodes.push(osc);
+ }
+ function noiseHit(s,duration,filterType,cutoff,peak){
+  const length=Math.max(1,Math.ceil(audioCtx.sampleRate*duration)),buffer=audioCtx.createBuffer(1,length,audioCtx.sampleRate),data=buffer.getChannelData(0);
+  for(let i=0;i<length;i++)data[i]=(Math.random()*2-1)*(1-i/length);
+  const src=audioCtx.createBufferSource(),filter=audioCtx.createBiquadFilter(),g=audioCtx.createGain();
+  src.buffer=buffer;filter.type=filterType;filter.frequency.value=cutoff;g.gain.setValueAtTime(peak,s);g.gain.exponentialRampToValueAtTime(.0001,s+duration);
+  src.connect(filter);filter.connect(g);g.connect(master);src.start(s);src.stop(s+duration);playNodes.push(src);
+ }
+ notes.forEach(n=>{
+  const s=base+n.start/tempo,e=s+Math.max(.09,n.duration/tempo),freq=440*Math.pow(2,(n.pitch-69)/12);
+  if(mode==='drum'){
+   // Map captured pitch zones to a compact browser drum kit.
+   const zone=((n.pitch%12)+12)%12;
+   if(zone===0||zone===1||zone===2){const o=audioCtx.createOscillator(),g=audioCtx.createGain();o.type='sine';o.frequency.setValueAtTime(125,s);o.frequency.exponentialRampToValueAtTime(42,s+.16);g.gain.setValueAtTime(.65,s);g.gain.exponentialRampToValueAtTime(.0001,s+.2);o.connect(g);g.connect(master);o.start(s);o.stop(s+.22);playNodes.push(o)}
+   else if(zone===3||zone===4||zone===5){noiseHit(s,.19,'highpass',1100,.38);tone(185,s,s+.11,'triangle',.12,900)}
+   else{noiseHit(s,.055,'highpass',6500,.22)}
+  }else if(mode==='guitar'){
+   tone(freq,s,e,'sawtooth',.18,2600);
+   tone(freq*2,s,e*.999,'sine',.055,3400);
+  }else{
+   // A less buzzy, piano-like tone with a quick attack and natural decay.
+   tone(freq,s,e,'sine',.23,4200);
+   tone(freq*2,s,Math.min(e,s+.55),'sine',.045,5000);
+   tone(freq*3,s,Math.min(e,s+.32),'sine',.018,6000);
+  }
+ });
+ $('status').textContent='Playing '+({melody:'soft keys',guitar:'guitar',drum:'drum kit'}[mode]);
+}
 function vlq(v){let b=[v&127];while((v>>=7)){b.unshift((v&127)|128)}return b}
 function exportMidi(){const ev=[];notes.forEach(n=>{const st=Math.round(n.start*960),en=Math.round((n.start+n.duration)*960);ev.push({t:st,b:[0x90,n.pitch,100]},{t:en,b:[0x80,n.pitch,0]})});ev.sort((a,b)=>a.t-b.t||(a.b[0]-b.b[0]));let track=[],prev=0;ev.forEach(e=>{track.push(...vlq(e.t-prev),...e.b);prev=e.t});track.push(0,255,47,0);const be=(n)=>[(n>>>24)&255,(n>>>16)&255,(n>>>8)&255,n&255];const bytes=[...Array.from('MThd').map(c=>c.charCodeAt(0)),0,0,0,6,0,0,0,1,1,224,...Array.from('MTrk').map(c=>c.charCodeAt(0)),...be(track.length),...track];const blob=new Blob([new Uint8Array(bytes)],{type:'audio/midi'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='MKM-melody.mid';a.click();URL.revokeObjectURL(a.href)}
-$('record').onclick=()=>recording?stop():start();$('stop').onclick=()=>{stop();stopPlay()};$('play').onclick=play;$('clear').onclick=()=>{stop();stopPlay();notes=[];draw();$('status').textContent='Notes cleared'};$('export').onclick=exportMidi;$('tempo').oninput=e=>$('tempoLabel').textContent=e.target.value+' BPM';
+$('record').onclick=()=>recording?stop():start();$('stop').onclick=()=>{stop();stopPlay()};$('play').onclick=play;$('clear').onclick=()=>{stop();stopPlay();notes=[];draw();$('status').textContent='Notes cleared'};$('export').onclick=exportMidi;$('tempo').oninput=e=>$('tempoLabel').textContent=e.target.value+' BPM';$('instrument').onchange=()=>{$('instrumentHelp').textContent=({melody:'Soft keyboard-style synthesized tone.',guitar:'Plucked, guitar-like synthesized tone.',drum:'Captured notes trigger kick, snare and hi-hat sounds.'}[$('instrument').value]);$('play').textContent='▶ Play '+({melody:'melody',guitar:'guitar',drum:'drums'}[$('instrument').value])};
 draw();
 })();
 </script>
