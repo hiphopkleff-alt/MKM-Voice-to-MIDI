@@ -38,7 +38,7 @@ table{width:100%;border-collapse:collapse;font-size:12px}td,th{text-align:left;p
   <label>Chord quality<select id="chordType"><option value="major">Major</option><option value="minor">Minor</option><option value="sus2">Suspended 2</option><option value="sus4">Suspended 4</option><option value="diminished">Diminished</option><option value="augmented">Augmented</option></select></label>
   <label class="tempo-control">Tempo <span id="tempoLabel">120 BPM</span><input id="tempo" type="range" min="60" max="180" value="120"></label>
   <label>Loop start<select id="loopSize"><option value="2">½ bar</option><option value="4" selected>1 bar</option></select></label>
-  <span id="instrumentHelp" class="notice">Choose instrument and chord settings before recording.</span>
+  <span id="instrumentHelp" class="notice">In Chord mode, each separate hum creates one chord. Hum the next root note to create the next chord.</span>
  </div>
  <div style="display:flex;align-items:end;gap:22px;margin-top:16px;flex-wrap:wrap">
   <div><div class="notice">DETECTED NOTE</div><div id="pitch">—</div></div>
@@ -63,7 +63,7 @@ table{width:100%;border-collapse:collapse;font-size:12px}td,th{text-align:left;p
 <script>
 (()=>{
 const $=id=>document.getElementById(id), canvas=$('roll'),ctx=canvas.getContext('2d');
-let audioCtx=null,stream=null,source=null,analyser=null,raf=0,recording=false,notes=[],current=null,lastPitch=-1,lastChange=0,started=0,playNodes=[];
+let audioCtx=null,stream=null,source=null,analyser=null,raf=0,recording=false,notes=[],current=null,lastPitch=-1,lastChange=0,started=0,playNodes=[];let pitchWindow=[],candidatePitch=-1,candidateSince=0;
 let clickEnabled=false,clickTimer=null,nextClickTime=0,clickBeat=0,transportFrame=0,transportStart=0,transportRunning=false,playTimer=null,playGeneration=0;
 const A4=440;
 function noteName(m){return ['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'][((m%12)+12)%12]+(Math.floor(m/12)-1)}
@@ -138,13 +138,44 @@ async function start(){
   audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();await audioCtx.resume();
   stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
   source=audioCtx.createMediaStreamSource(stream);analyser=audioCtx.createAnalyser();analyser.fftSize=4096;source.connect(analyser);
-  recording=true;started=audioCtx.currentTime;startTransport();if(clickEnabled){nextClickTime=audioCtx.currentTime+.06;clickBeat=0}lastPitch=-1;lastChange=started;$('record').textContent='● Stop';$('status').textContent='Listening to microphone…';loop();
+  recording=true;started=audioCtx.currentTime;startTransport();if(clickEnabled){nextClickTime=audioCtx.currentTime+.06;clickBeat=0}lastPitch=-1;lastChange=started;pitchWindow=[];candidatePitch=-1;candidateSince=started;$('record').textContent='● Stop';$('status').textContent='Listening to microphone…';loop();
  }catch(e){$('status').textContent='Microphone unavailable: '+e.message}
 }
 function loop(){
- if(!recording)return;const data=new Float32Array(analyser.fftSize);analyser.getFloatTimeDomainData(data);const d=detect(data,audioCtx.sampleRate);$('meter').style.width=Math.min(100,d.rms*450)+'%';
- const t=(audioCtx.currentTime-started)*(+$('tempo').value)/60;$('pitch').textContent=d.m>=0?noteName(d.m):'—';
- if(d.m>=0&&d.m!==lastPitch){if(lastPitch>=0&&audioCtx.currentTime-lastChange<.10){raf=requestAnimationFrame(loop);return}if(lastPitch>=0)finishNote(t);current={pitch:d.m,pitches:chordPitches(d.m),start:Math.max(0,t-.04*(+$('tempo').value)/60),duration:0,velocity:100};lastPitch=d.m;lastChange=audioCtx.currentTime}else if(d.m<0&&lastPitch>=0&&audioCtx.currentTime-lastChange>.14){finishNote(t);lastPitch=-1}
+ if(!recording)return;
+ const data=new Float32Array(analyser.fftSize);analyser.getFloatTimeDomainData(data);
+ const d=detect(data,audioCtx.sampleRate);
+ $('meter').style.width=Math.min(100,d.rms*450)+'%';
+ const now=audioCtx.currentTime,t=(now-started)*(+$('tempo').value)/60;
+ if(d.m>=0){
+  pitchWindow.push(d.m);if(pitchWindow.length>7)pitchWindow.shift();
+ }else{
+  pitchWindow.length=0;
+ }
+ const sorted=[...pitchWindow].sort((a,b)=>a-b);
+ const stablePitch=sorted.length>=3?sorted[Math.floor(sorted.length/2)]:-1;
+ $('pitch').textContent=stablePitch>=0?noteName(stablePitch):'—';
+ if(stablePitch>=0){
+  if(stablePitch!==candidatePitch){candidatePitch=stablePitch;candidateSince=now}
+  // Require a steady new pitch before ending the previous hum. Small vocal vibrato
+  // and brief tracking errors therefore remain part of the same hum/chord.
+  const changedEnough=lastPitch<0||Math.abs(stablePitch-lastPitch)>=2;
+  if(lastPitch<0){
+   if(now-candidateSince>=.07){
+    current={pitch:stablePitch,pitches:chordPitches(stablePitch),start:Math.max(0,t-.07*(+$('tempo').value)/60),duration:0,velocity:100};
+    lastPitch=stablePitch;lastChange=now;
+   }
+  }else if(changedEnough&&now-candidateSince>=.12){
+   finishNote(t);
+   current={pitch:stablePitch,pitches:chordPitches(stablePitch),start:Math.max(0,t-.10*(+$('tempo').value)/60),duration:0,velocity:100};
+   lastPitch=stablePitch;lastChange=now;
+  }else if(!changedEnough){
+   // Follow the stable centre of the same hum without creating another chord.
+   lastPitch=stablePitch;lastChange=now;
+  }
+ }else if(lastPitch>=0&&now-lastChange>.24){
+  finishNote(t);lastPitch=-1;candidatePitch=-1;
+ }
  raf=requestAnimationFrame(loop)
 }
 function stop(){if(recording){recording=false;cancelAnimationFrame(raf);finishNote((audioCtx.currentTime-started)*(+$('tempo').value)/60);lastPitch=-1;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;source=null;analyser=null;if(!clickEnabled)stopTransport();$('record').textContent='● Record';$('status').textContent='Recording stopped';$('pitch').textContent='—';$('meter').style.width='0%'}}
