@@ -10,7 +10,7 @@ header{padding:20px clamp(16px,4vw,44px);display:flex;justify-content:space-betw
 h1{font-size:20px;margin:0;letter-spacing:.04em}header small{color:var(--muted)}
 main{max-width:1250px;margin:auto;padding:22px clamp(12px,3vw,30px) 50px}
 .panel{background:rgba(20,31,52,.94);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:16px;box-shadow:0 12px 30px #0003}
-.controls{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.btn{border:1px solid #3c5578;background:#233653;color:var(--text);padding:11px 17px;border-radius:9px;font-weight:650;cursor:pointer}.btn:disabled{opacity:.45;cursor:not-allowed}.record{background:#672b42;border-color:#a54b67}.play{background:#12604f;border-color:#249b7e}.primary{background:#14566b;border-color:#2c9eb7}
+.controls{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.btn{width:82px;height:38px;min-width:82px;padding:0 4px;border:1px solid #3c5578;background:#233653;color:var(--text);border-radius:9px;font-size:11px;font-weight:650;line-height:1;white-space:nowrap;cursor:pointer}.btn:disabled{opacity:.45;cursor:not-allowed}.record{background:#672b42;border-color:#a54b67}.play{background:#12604f;border-color:#249b7e}.primary{background:#14566b;border-color:#2c9eb7}
 .status{margin-left:auto;color:var(--muted)}#pitch{font-size:27px;font-weight:750;color:var(--cyan)}.meter{height:8px;background:#0b1424;border-radius:10px;overflow:hidden;margin-top:9px}.meter span{display:block;height:100%;width:0;background:linear-gradient(90deg,#28b88e,#48d9e8)}
 .grid{display:grid;grid-template-columns:minmax(0,1fr) 250px;gap:14px}.rollwrap{display:grid;grid-template-columns:56px minmax(0,1fr);overflow:hidden;background:#0b1424;border:1px solid var(--line);border-radius:10px}.piano-keys{display:block;width:56px;height:340px;flex:none;background:#111e32;border-right:2px solid #7186a5}.rollscroll{min-width:0;overflow-x:auto;overflow-y:hidden}canvas.rollcanvas{display:block;width:1100px;max-width:none;height:340px}
 .side h3{margin:0 0 12px;font-size:14px}.side p{color:var(--muted);font-size:12px}.readout{font-size:12px;color:var(--muted);margin-top:8px}
@@ -24,11 +24,11 @@ table{width:100%;border-collapse:collapse;font-size:12px}td,th{text-align:left;p
 <main>
 <section class="panel">
  <div class="controls">
-  <button class="btn record" id="record">● Start recording</button>
-  <button class="btn play" id="play" disabled>▶ Play melody</button>
+  <button class="btn record" id="record">● Record</button>
+  <button class="btn play" id="play" disabled>▶ Play</button>
   <button class="btn" id="stop">■ Stop</button>
   <button class="btn" id="clear">Clear notes</button>
-  <button class="btn primary" id="export" disabled>Export MIDI</button>
+  <button class="btn primary" id="export" disabled>MIDI</button>
   <span class="status" id="status">Microphone not started</span>
  </div>
  <div class="transport-settings" aria-label="Instrument and chord settings">
@@ -129,7 +129,7 @@ async function start(){
   audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();await audioCtx.resume();
   stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
   source=audioCtx.createMediaStreamSource(stream);analyser=audioCtx.createAnalyser();analyser.fftSize=4096;source.connect(analyser);
-  recording=true;started=audioCtx.currentTime;lastPitch=-1;lastChange=started;$('record').textContent='● Stop recording';$('status').textContent='Listening to microphone…';loop();
+  recording=true;started=audioCtx.currentTime;lastPitch=-1;lastChange=started;$('record').textContent='● Stop';$('status').textContent='Listening to microphone…';loop();
  }catch(e){$('status').textContent='Microphone unavailable: '+e.message}
 }
 function loop(){
@@ -138,7 +138,7 @@ function loop(){
  if(d.m!==lastPitch){if(d.m>=0){if(lastPitch>=0)finishNote(t);else if(current)finishNote(t);current={pitch:d.m,start:Math.max(0,t-.045),duration:0,velocity:100};lastPitch=d.m;lastChange=t}else{if(lastPitch>=0){finishNote(t);lastPitch=-1}}}
  raf=requestAnimationFrame(loop)
 }
-function stop(){if(recording){recording=false;cancelAnimationFrame(raf);finishNote(audioCtx.currentTime-started);lastPitch=-1;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;source=null;analyser=null;$('record').textContent='● Start recording';$('status').textContent='Recording stopped';$('pitch').textContent='—';$('meter').style.width='0%'}}
+function stop(){if(recording){recording=false;cancelAnimationFrame(raf);finishNote(audioCtx.currentTime-started);lastPitch=-1;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;source=null;analyser=null;$('record').textContent='● Record';$('status').textContent='Recording stopped';$('pitch').textContent='—';$('meter').style.width='0%'}}
 const gmInstruments={
  grand_piano:{name:'acoustic_grand_piano',label:'Grand Piano'},
  electric_piano:{name:'electric_piano_1',label:'Electric Piano'},
@@ -199,7 +199,7 @@ function updateChordAvailability(){
  $('instrumentHelp').textContent=isDrum
   ?'Drum Kit selected. Chord voices and chord quality are unavailable for drum sounds.'
   :spec.label+' selected. Choose chord size and quality, record your melody, then press Play to hear the harmonized notes.';
- $('play').textContent='▶ Play '+spec.label;
+ $('play').textContent='▶ Play';
 }
 $('record').onclick=()=>recording?stop():start();$('stop').onclick=()=>{stop();stopPlay()};$('play').onclick=play;$('clear').onclick=()=>{stop();stopPlay();notes=[];draw();$('status').textContent='Notes cleared'};$('export').onclick=exportMidi;$('tempo').oninput=e=>$('tempoLabel').textContent=e.target.value+' BPM';$('chordMode').onchange=()=>draw();$('chordType').onchange=()=>draw();$('instrument').onchange=()=>{updateChordAvailability();draw()};
 updateChordAvailability();
