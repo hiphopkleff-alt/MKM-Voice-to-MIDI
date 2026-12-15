@@ -42,7 +42,7 @@ table{width:100%;border-collapse:collapse;font-size:12px}td,th{text-align:left;p
 <section class="panel">
  <div class="grid">
   <div><div class="roll-toolbar">
-    <div class="roll-title"><strong>PIANO ROLL</strong><span class="notice">Each hum becomes one chord</span><div class="snap-controls"><label for="snapGrid">Grid</label><select id="snapGrid" aria-label="Snap grid"><option value="main">Main</option><option value="line">Line</option><option value="cell">Cell</option><option value="none">None</option><optgroup label="Steps"><option value="step-1/6">1/6 Step</option><option value="step-1/4">1/4 Step</option><option value="step-1/3">1/3 Step</option><option value="step-1/2">1/2 Step</option><option value="step-1">Step</option></optgroup><optgroup label="Beats"><option value="beat-1/6">1/6 Beat</option><option value="beat-1/4">1/4 Beat</option><option value="beat-1/3">1/3 Beat</option><option value="beat-1/2">1/2 Beat</option><option value="beat-1" selected>Beat</option></optgroup><option value="bar">Bar</option><option value="events">Events</option><option value="markers">Markers</option></select><button class="btn primary" id="snapToggle" type="button" aria-pressed="true">Snap: On</button></div></div>
+    <div class="roll-title"><strong>PIANO ROLL</strong><span class="notice">Each hum becomes one chord</span><div class="snap-controls"><label for="snapGrid">Grid</label><select id="snapGrid" aria-label="Snap grid"><option value="main">Main</option><option value="line">Line</option><option value="cell">Cell</option><option value="none">None</option><optgroup label="Steps"><option value="step-1/6">1/6 Step</option><option value="step-1/4">1/4 Step</option><option value="step-1/3">1/3 Step</option><option value="step-1/2">1/2 Step</option><option value="step-1">Step</option></optgroup><optgroup label="Beats"><option value="beat-1/6">1/6 Beat</option><option value="beat-1/4">1/4 Beat</option><option value="beat-1/3">1/3 Beat</option><option value="beat-1/2">1/2 Beat</option><option value="beat-1" selected>Beat</option></optgroup><option value="bar">Bar</option><option value="events">Events</option><option value="markers">Markers</option></select><button class="btn primary" id="snapToggle" type="button" aria-pressed="false">Snap: Off</button></div></div>
     <div class="roll-transport" aria-label="Piano roll transport">
      <button class="btn record" id="record">● Record</button>
      <button class="btn play" id="play" disabled>▶ Play</button>
@@ -67,7 +67,7 @@ table{width:100%;border-collapse:collapse;font-size:12px}td,th{text-align:left;p
 (()=>{
 const $=id=>document.getElementById(id), canvas=$('roll'),ctx=canvas.getContext('2d');
 let audioCtx=null,stream=null,source=null,analyser=null,raf=0,recording=false,notes=[],current=null,lastPitch=-1,lastChange=0,started=0,playNodes=[];let humSegment=null,silenceSince=0;
-let clickEnabled=false,clickTimer=null,nextClickTime=0,clickBeat=0,transportFrame=0,transportStart=0,transportRunning=false,playTimer=null,playGeneration=0,playbackStartBeat=0,cursorBeat=0,draggingPlayhead=false;let snapEnabled=true;
+let clickEnabled=false,clickTimer=null,nextClickTime=0,clickBeat=0,transportFrame=0,transportStart=0,transportRunning=false,playTimer=null,playGeneration=0,playbackStartBeat=0,cursorBeat=0,draggingPlayhead=false;let snapEnabled=false;
 const A4=440;
 function noteName(m){return ['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'][((m%12)+12)%12]+(Math.floor(m/12)-1)}
 function freqToMidi(f){return Math.round(69+12*Math.log2(f/A4))}
