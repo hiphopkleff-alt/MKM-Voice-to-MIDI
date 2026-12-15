@@ -143,6 +143,7 @@ async function start(){
   stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
   source=audioCtx.createMediaStreamSource(stream);analyser=audioCtx.createAnalyser();analyser.fftSize=4096;source.connect(analyser);
   const generation=++countInGeneration,spb=60/(+$('tempo').value),countInStart=audioCtx.currentTime+.08;
+  if(clickTimer){clearInterval(clickTimer);clickTimer=null}
   $('record').textContent='● Cancel count-in';$('status').textContent='Count-in: 4 beats · get ready…';
   for(let i=0;i<4;i++)scheduleClick(countInStart+i*spb,i);
   countInTimer=setTimeout(()=>{
