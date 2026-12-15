@@ -135,7 +135,7 @@ async function start(){
   audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();await audioCtx.resume();
   stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
   source=audioCtx.createMediaStreamSource(stream);analyser=audioCtx.createAnalyser();analyser.fftSize=4096;source.connect(analyser);
-  recording=true;started=audioCtx.currentTime;startTransport();lastPitch=-1;lastChange=started;$('record').textContent='● Stop';$('status').textContent='Listening to microphone…';loop();
+  recording=true;started=audioCtx.currentTime;startTransport();if(clickEnabled){nextClickTime=audioCtx.currentTime+.06;clickBeat=0}lastPitch=-1;lastChange=started;$('record').textContent='● Stop';$('status').textContent='Listening to microphone…';loop();
  }catch(e){$('status').textContent='Microphone unavailable: '+e.message}
 }
 function loop(){
@@ -144,7 +144,7 @@ function loop(){
  if(d.m!==lastPitch){if(d.m>=0){if(lastPitch>=0)finishNote(t);else if(current)finishNote(t);current={pitch:d.m,start:Math.max(0,t-.08*(+$('tempo').value)/60),duration:0,velocity:100};lastPitch=d.m;lastChange=t}else{if(lastPitch>=0){finishNote(t);lastPitch=-1}}}
  raf=requestAnimationFrame(loop)
 }
-function stop(){if(recording){recording=false;cancelAnimationFrame(raf);finishNote(audioCtx.currentTime-started);lastPitch=-1;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;source=null;analyser=null;if(!clickEnabled)stopTransport();$('record').textContent='● Record';$('status').textContent='Recording stopped';$('pitch').textContent='—';$('meter').style.width='0%'}}
+function stop(){if(recording){recording=false;cancelAnimationFrame(raf);finishNote((audioCtx.currentTime-started)*(+$('tempo').value)/60);lastPitch=-1;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;source=null;analyser=null;if(!clickEnabled)stopTransport();$('record').textContent='● Record';$('status').textContent='Recording stopped';$('pitch').textContent='—';$('meter').style.width='0%'}}
 const gmInstruments={
  grand_piano:{name:'acoustic_grand_piano',label:'Grand Piano'},
  electric_piano:{name:'electric_piano_1',label:'Electric Piano'},
@@ -221,7 +221,7 @@ async function play(){
  }finally{$('play').disabled=false}
 }
 function vlq(v){let b=[v&127];while((v>>=7)){b.unshift((v&127)|128)}return b}
-function exportMidi(){const ev=[];notes.forEach(n=>{const st=Math.round(n.start*480),en=Math.round((n.start+n.duration)*480);chordPitches(n.pitch).forEach(pitch=>ev.push({t:st,b:[0x90,pitch,100]},{t:en,b:[0x80,pitch,0]}))});ev.sort((a,b)=>a.t-b.t||(a.b[0]-b.b[0]));let track=[],prev=0;ev.forEach(e=>{track.push(...vlq(e.t-prev),...e.b);prev=e.t});track.push(0,255,81,3,7,161,32,0,255,47,0);const be=(n)=>[(n>>>24)&255,(n>>>16)&255,(n>>>8)&255,n&255];const bytes=[...Array.from('MThd').map(c=>c.charCodeAt(0)),0,0,0,6,0,0,0,1,1,224,...Array.from('MTrk').map(c=>c.charCodeAt(0)),...be(track.length),...track];const blob=new Blob([new Uint8Array(bytes)],{type:'audio/midi'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='MKM-melody.mid';a.click();URL.revokeObjectURL(a.href)}
+function exportMidi(){const ev=[];notes.forEach(n=>{const st=Math.round(n.start*480),en=Math.round((n.start+n.duration)*480);chordPitches(n.pitch).forEach(pitch=>ev.push({t:st,b:[0x90,pitch,100]},{t:en,b:[0x80,pitch,0]}))});ev.sort((a,b)=>a.t-b.t||(a.b[0]-b.b[0]));let track=[],prev=0;ev.forEach(e=>{track.push(...vlq(e.t-prev),...e.b);prev=e.t});const micros=Math.round(60000000/(+$('tempo').value));track.push(0,255,81,3,(micros>>16)&255,(micros>>8)&255,micros&255,0,255,47,0);const be=(n)=>[(n>>>24)&255,(n>>>16)&255,(n>>>8)&255,n&255];const bytes=[...Array.from('MThd').map(c=>c.charCodeAt(0)),0,0,0,6,0,0,0,1,1,224,...Array.from('MTrk').map(c=>c.charCodeAt(0)),...be(track.length),...track];const blob=new Blob([new Uint8Array(bytes)],{type:'audio/midi'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='MKM-melody.mid';a.click();URL.revokeObjectURL(a.href)}
 function updateChordAvailability(){
  const isDrum=$('instrument').value==='drum';
  ['chordMode','chordType'].forEach(id=>{
