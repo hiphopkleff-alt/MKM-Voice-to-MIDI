@@ -102,11 +102,12 @@ function draw(){
  const top=Math.max(71,Math.ceil((Math.max(60,...allPitches)+3)/12)*12+11),bottom=Math.min(36,Math.floor((Math.min(48,...allPitches)-3)/12)*12),H=(top-bottom+1)*row;
  canvas.height=H;canvas.style.height=H+'px';const keys=$('pianoKeys');keys.height=H;keys.style.height=H+'px';
  const elapsedBeats=transportRunning&&audioCtx?Math.max(0,audioCtx.currentTime-transportStart)*(+$('tempo').value)/60:0;
- // The playhead wraps at the fixed one-bar loop; the piano-roll grid itself never scrolls.
+ // During recording, the playhead must travel forward continuously; only playback loops.
  const loopBeats=Math.max(4,Math.ceil(notes.reduce((v,n)=>Math.max(v,n.start+n.duration),0)));
- const elapsed=transportRunning?playbackStartBeat+(elapsedBeats%loopBeats):cursorBeat;
+ const elapsed=transportRunning?(recording?playbackStartBeat+elapsedBeats:playbackStartBeat+(elapsedBeats%loopBeats)):cursorBeat;
  const noteEnd=notes.reduce((v,n)=>Math.max(v,n.start+n.duration),0);
- const sec=Math.max(8,noteEnd+1),px=110;
+ const recordingBeat=recording&&audioCtx?Math.max(0,(audioCtx.currentTime-started)*(+$('tempo').value)/60):0;
+ const sec=Math.max(8,noteEnd+1,recording?recordingBeat+2:0),px=110;
  const W=Math.max(1100,Math.ceil(sec*px));if(canvas.width!==W)canvas.width=W;
  // Draw the piano keyboard on its own fixed canvas so it cannot scroll out of view.
  const kctx=keys.getContext('2d');
@@ -126,7 +127,13 @@ function draw(){
  ctx.fillStyle='#43d7e8';ctx.globalAlpha=.045;ctx.fillRect(0,0,loopBeats*px,H);ctx.globalAlpha=1;
  ctx.fillStyle='#91a6c5';ctx.font='10px system-ui';ctx.fillText('PLAYHEAD · DRAG TO SET START · LOOP LENGTH '+loopBeats+' BEATS · '+$('tempo').value+' BPM',8,12);
  const x=elapsed*px;ctx.strokeStyle='#ffcf66';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke();ctx.fillStyle='#ffcf66';ctx.beginPath();ctx.moveTo(x-5,0);ctx.lineTo(x+5,0);ctx.lineTo(x,8);ctx.fill();
- notes.forEach(n=>{(n.pitches||chordPitches(n.pitch)).forEach((pitch,index)=>{const y=(top-pitch)*row;ctx.fillStyle=index===0?'#29c89a':'#43a9e8';ctx.fillRect(n.start*px,y+1,Math.max(5,n.duration*px),row-2);ctx.fillStyle='#06251e';ctx.font='10px system-ui';ctx.fillText(noteName(pitch),3+n.start*px,y+10)})});
+ const visibleNotes=notes.slice();
+ // Show the note being hummed immediately as a live preview; finalize it after the silence gap.
+ if(recording&&humSegment&&humSegment.samples.length>=4){
+  const vals=humSegment.samples.slice().sort((a,b)=>a-b),root=vals[Math.floor(vals.length/2)];
+  visibleNotes.push({pitch:root,pitches:chordPitches(root),start:Math.max(0,(humSegment.start-started)*(+$('tempo').value)/60),duration:Math.max(.08,recordingBeat-Math.max(0,(humSegment.start-started)*(+$('tempo').value)/60)),preview:true});
+ }
+ visibleNotes.forEach(n=>{(n.pitches||chordPitches(n.pitch)).forEach((pitch,index)=>{const y=(top-pitch)*row;ctx.fillStyle=n.preview?'#f4c66a':(index===0?'#29c89a':'#43a9e8');ctx.globalAlpha=n.preview?.8:1;ctx.fillRect(n.start*px,y+1,Math.max(5,n.duration*px),row-2);ctx.globalAlpha=1;ctx.fillStyle=n.preview?'#38280a':'#06251e';ctx.font='10px system-ui';ctx.fillText(noteName(pitch),3+n.start*px,y+10)})});
  $('count').textContent=notes.length;$('play').disabled=!notes.length;$('export').disabled=!notes.length;
  // Keep the piano-roll grid stationary; do not auto-scroll with the playhead.
  $('notes').innerHTML=notes.length?notes.map(n=>'<tr><td>'+(n.pitches||chordPitches(n.pitch)).map(noteName).join(' + ')+'</td><td>'+n.start.toFixed(2)+' beats</td><td>'+n.duration.toFixed(2)+' beats</td></tr>').join(''):'<tr><td colspan="3">No notes yet</td></tr>';
