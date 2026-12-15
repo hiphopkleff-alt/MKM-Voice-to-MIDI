@@ -101,10 +101,11 @@ function draw(){
  const row=12,allPitches=[];notes.forEach(n=>(n.pitches||chordPitches(n.pitch)).forEach(p=>allPitches.push(p)));if(current)(current.pitches||chordPitches(current.pitch)).forEach(p=>allPitches.push(p));
  const top=Math.max(71,Math.ceil((Math.max(60,...allPitches)+3)/12)*12+11),bottom=Math.min(36,Math.floor((Math.min(48,...allPitches)-3)/12)*12),H=(top-bottom+1)*row;
  canvas.height=H;canvas.style.height=H+'px';const keys=$('pianoKeys');keys.height=H;keys.style.height=H+'px';
- const elapsed=transportRunning&&audioCtx?Math.max(0,audioCtx.currentTime-transportStart)*(+$('tempo').value)/60:0;
- const loopSeconds=+$('loopSize').value;
+ const elapsedBeats=transportRunning&&audioCtx?Math.max(0,audioCtx.currentTime-transportStart)*(+$('tempo').value)/60:0;
+ // The playhead wraps at the fixed one-bar loop; the piano-roll grid itself never scrolls.
+ const elapsed=elapsedBeats%4;
  const noteEnd=notes.reduce((v,n)=>Math.max(v,n.start+n.duration),0);
- const sec=Math.max(5,noteEnd+1,elapsed+1,Math.ceil(elapsed/loopSeconds)*loopSeconds+1),px=110;
+ const sec=Math.max(8,noteEnd+1),px=110;
  const W=Math.max(1100,Math.ceil(sec*px));if(canvas.width!==W)canvas.width=W;
  // Draw the piano keyboard on its own fixed canvas so it cannot scroll out of view.
  const kctx=keys.getContext('2d');
@@ -127,7 +128,7 @@ function draw(){
  if(transportRunning){const x=elapsed*px;ctx.strokeStyle='#ffcf66';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke();ctx.fillStyle='#ffcf66';ctx.beginPath();ctx.moveTo(x-5,0);ctx.lineTo(x+5,0);ctx.lineTo(x,8);ctx.fill()}
  notes.forEach(n=>{(n.pitches||chordPitches(n.pitch)).forEach((pitch,index)=>{const y=(top-pitch)*row;ctx.fillStyle=index===0?'#29c89a':'#43a9e8';ctx.fillRect(n.start*px,y+1,Math.max(5,n.duration*px),row-2);ctx.fillStyle='#06251e';ctx.font='10px system-ui';ctx.fillText(noteName(pitch),3+n.start*px,y+10)})});
  $('count').textContent=notes.length;$('play').disabled=!notes.length;$('export').disabled=!notes.length;
- if(transportRunning){const scroller=document.querySelector('.rollscroll'),head=elapsed*px;if(head>scroller.scrollLeft+scroller.clientWidth-90)scroller.scrollLeft=Math.max(0,head-scroller.clientWidth+90)}
+ // Keep the piano-roll grid stationary; do not auto-scroll with the playhead.
  $('notes').innerHTML=notes.length?notes.map(n=>'<tr><td>'+(n.pitches||chordPitches(n.pitch)).map(noteName).join(' + ')+'</td><td>'+n.start.toFixed(2)+' beats</td><td>'+n.duration.toFixed(2)+' beats</td></tr>').join(''):'<tr><td colspan="3">No notes yet</td></tr>';
 }
 function chordPitches(root){
