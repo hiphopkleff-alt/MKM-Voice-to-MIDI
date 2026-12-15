@@ -192,6 +192,7 @@ async function startClick(){
 function stopClick(){
  clickEnabled=false;if(clickTimer){clearInterval(clickTimer);clickTimer=null}
  $('clickTrack').textContent='♪ Click: Off';$('clickTrack').setAttribute('aria-pressed','false');
+ if(!recording)stopTransport();
 }
 function stopPlay(){
  Object.values(soundfontCache).forEach(p=>{try{p.stop()}catch{}});
