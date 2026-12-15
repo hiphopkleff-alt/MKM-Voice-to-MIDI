@@ -63,7 +63,7 @@ table{width:100%;border-collapse:collapse;font-size:12px}td,th{text-align:left;p
 <script>
 (()=>{
 const $=id=>document.getElementById(id), canvas=$('roll'),ctx=canvas.getContext('2d');
-let audioCtx=null,stream=null,source=null,analyser=null,raf=0,recording=false,notes=[],current=null,lastPitch=-1,lastChange=0,started=0,playNodes=[];let humSegment=null;
+let audioCtx=null,stream=null,source=null,analyser=null,raf=0,recording=false,notes=[],current=null,lastPitch=-1,lastChange=0,started=0,playNodes=[];let humSegment=null,silenceSince=0;
 let clickEnabled=false,clickTimer=null,nextClickTime=0,clickBeat=0,transportFrame=0,transportStart=0,transportRunning=false,playTimer=null,playGeneration=0;
 const A4=440;
 function noteName(m){return ['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'][((m%12)+12)%12]+(Math.floor(m/12)-1)}
@@ -138,7 +138,7 @@ async function start(){
   audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();await audioCtx.resume();
   stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
   source=audioCtx.createMediaStreamSource(stream);analyser=audioCtx.createAnalyser();analyser.fftSize=4096;source.connect(analyser);
-  recording=true;started=audioCtx.currentTime;startTransport();if(clickEnabled){nextClickTime=audioCtx.currentTime+.06;clickBeat=0}lastPitch=-1;lastChange=started;humSegment=null;$('record').textContent='● Stop';$('status').textContent='Listening to microphone…';loop();
+  recording=true;started=audioCtx.currentTime;startTransport();if(clickEnabled){nextClickTime=audioCtx.currentTime+.06;clickBeat=0}lastPitch=-1;lastChange=started;humSegment=null;silenceSince=0;$('record').textContent='● Stop';$('status').textContent='Listening to microphone…';loop();
  }catch(e){$('status').textContent='Microphone unavailable: '+e.message}
 }
 function finishHumSegment(endTime){
@@ -164,20 +164,35 @@ function loop(){
  const data=new Float32Array(analyser.fftSize);analyser.getFloatTimeDomainData(data);
  const d=detect(data,audioCtx.sampleRate),now=audioCtx.currentTime;
  $('meter').style.width=Math.min(100,d.rms*450)+'%';
- if(d.m>=0){
-  if(!humSegment)humSegment={start:now,lastVoiced:now,samples:[]};
-  humSegment.lastVoiced=now;
-  humSegment.samples.push(d.m);
-  if(humSegment.samples.length>180)humSegment.samples.shift();
-  $('pitch').textContent=noteName(d.m);
+ // Use the actual input level to find the gap between hums. A pitch-tracker
+ // miss during a sustained hum must not end that chord.
+ const isSilence=d.rms<.007;
+ if(!isSilence){
+  silenceSince=0;
+  if(d.m>=0){
+   if(!humSegment)humSegment={start:now,lastVoiced:now,samples:[]};
+   humSegment.lastVoiced=now;
+   humSegment.samples.push(d.m);
+   if(humSegment.samples.length>240)humSegment.samples.shift();
+   $('pitch').textContent=noteName(d.m);
+  }else{
+   $('pitch').textContent='…';
+   if(humSegment)humSegment.lastVoiced=now;
+  }
  }else{
   $('pitch').textContent='—';
-  // A short gap between frames is tolerated. Only a real pause closes the hum.
-  if(humSegment&&now-humSegment.lastVoiced>=.20)finishHumSegment(humSegment.lastVoiced);
+  if(humSegment){
+   if(!silenceSince)silenceSince=now;
+   // 130 ms pause separates repeated hums while tolerating tiny gaps in a held hum.
+   if(now-silenceSince>=.13){
+    finishHumSegment(silenceSince);
+    silenceSince=0;
+   }
+  }
  }
  raf=requestAnimationFrame(loop)
 }
-function stop(){if(recording){recording=false;cancelAnimationFrame(raf);if(humSegment)finishHumSegment(humSegment.lastVoiced);lastPitch=-1;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;source=null;analyser=null;if(!clickEnabled)stopTransport();$('record').textContent='● Record';$('status').textContent='Recording stopped';$('pitch').textContent='—';$('meter').style.width='0%'}}
+function stop(){if(recording){recording=false;cancelAnimationFrame(raf);if(humSegment)finishHumSegment(humSegment.lastVoiced);silenceSince=0;lastPitch=-1;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;source=null;analyser=null;if(!clickEnabled)stopTransport();$('record').textContent='● Record';$('status').textContent='Recording stopped';$('pitch').textContent='—';$('meter').style.width='0%'}}
 const gmInstruments={
  grand_piano:{name:'acoustic_grand_piano',label:'Grand Piano'},
  electric_piano:{name:'electric_piano_1',label:'Electric Piano'},
