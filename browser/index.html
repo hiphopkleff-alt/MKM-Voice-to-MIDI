@@ -27,6 +27,7 @@ table{width:100%;border-collapse:collapse;font-size:12px}td,th{text-align:left;p
   <button class="btn record" id="record">● Record</button>
   <button class="btn play" id="play" disabled>▶ Play</button>
   <button class="btn" id="stop">■ Stop</button>
+  <button class="btn primary" id="clickTrack" aria-pressed="false">♪ Click: Off</button>
   <button class="btn" id="clear">Clear notes</button>
   <button class="btn primary" id="export" disabled>MIDI</button>
   <span class="status" id="status">Microphone not started</span>
@@ -62,6 +63,7 @@ table{width:100%;border-collapse:collapse;font-size:12px}td,th{text-align:left;p
 (()=>{
 const $=id=>document.getElementById(id), canvas=$('roll'),ctx=canvas.getContext('2d');
 let audioCtx=null,stream=null,source=null,analyser=null,raf=0,recording=false,notes=[],current=null,lastPitch=-1,lastChange=0,started=0,playNodes=[];
+let clickEnabled=false,clickTimer=null,nextClickTime=0,clickBeat=0;
 const A4=440;
 function noteName(m){return ['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'][((m%12)+12)%12]+(Math.floor(m/12)-1)}
 function freqToMidi(f){return Math.round(69+12*Math.log2(f/A4))}
@@ -149,6 +151,33 @@ const gmInstruments={
  drum:{name:'percussion',label:'Drum Kit'}
 };
 let soundfontCache={},soundfontLoading={};
+function scheduleClick(time,beat){
+ const osc=audioCtx.createOscillator(),gain=audioCtx.createGain();
+ const accented=beat%4===0;
+ osc.type='sine';osc.frequency.setValueAtTime(accented?1550:1050,time);
+ gain.gain.setValueAtTime(0.0001,time);gain.gain.exponentialRampToValueAtTime(accented?.24:.14,time+.003);gain.gain.exponentialRampToValueAtTime(0.0001,time+.045);
+ osc.connect(gain);gain.connect(audioCtx.destination);osc.start(time);osc.stop(time+.05);
+}
+function runClickScheduler(){
+ if(!clickEnabled||!audioCtx)return;
+ const now=audioCtx.currentTime;
+ while(nextClickTime<now+.12){
+  scheduleClick(nextClickTime,clickBeat++);
+  nextClickTime+=60/(+$('tempo').value);
+ }
+}
+async function startClick(){
+ audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();
+ await audioCtx.resume();clickEnabled=true;nextClickTime=audioCtx.currentTime+.06;clickBeat=0;
+ if(clickTimer)clearInterval(clickTimer);
+ clickTimer=setInterval(runClickScheduler,25);
+ $('clickTrack').textContent='♪ Click: On';$('clickTrack').setAttribute('aria-pressed','true');
+ $('status').textContent='Metronome on · '+$('tempo').value+' BPM';
+}
+function stopClick(){
+ clickEnabled=false;if(clickTimer){clearInterval(clickTimer);clickTimer=null}
+ $('clickTrack').textContent='♪ Click: Off';$('clickTrack').setAttribute('aria-pressed','false');
+}
 function stopPlay(){
  Object.values(soundfontCache).forEach(p=>{try{p.stop()}catch{}});
  playNodes.forEach(n=>{try{n.stop()}catch{}});
@@ -201,7 +230,7 @@ function updateChordAvailability(){
   :spec.label+' selected. Choose chord size and quality, record your melody, then press Play to hear the harmonized notes.';
  $('play').textContent='▶ Play';
 }
-$('record').onclick=()=>recording?stop():start();$('stop').onclick=()=>{stop();stopPlay()};$('play').onclick=play;$('clear').onclick=()=>{stop();stopPlay();notes=[];draw();$('status').textContent='Notes cleared'};$('export').onclick=exportMidi;$('tempo').oninput=e=>$('tempoLabel').textContent=e.target.value+' BPM';$('chordMode').onchange=()=>draw();$('chordType').onchange=()=>draw();$('instrument').onchange=()=>{updateChordAvailability();draw()};
+$('record').onclick=()=>recording?stop():start();$('clickTrack').onclick=()=>clickEnabled?stopClick():startClick().catch(e=>$('status').textContent='Click unavailable: '+e.message);$('stop').onclick=()=>{stop();stopPlay();stopClick()};$('play').onclick=play;$('clear').onclick=()=>{stop();stopPlay();notes=[];draw();$('status').textContent='Notes cleared'};$('export').onclick=exportMidi;$('tempo').oninput=e=>$('tempoLabel').textContent=e.target.value+' BPM';$('chordMode').onchange=()=>draw();$('chordType').onchange=()=>draw();$('instrument').onchange=()=>{updateChordAvailability();draw()};
 updateChordAvailability();
 draw();
 })();
