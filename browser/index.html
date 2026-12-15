@@ -149,7 +149,7 @@ async function start(){
   for(let i=0;i<4;i++)scheduleClick(countInStart+i*spb,i);
   countInTimer=setTimeout(()=>{
    if(generation!==countInGeneration)return;
-   countInTimer=null;recording=true;started=countInStart+4*spb;startTransportAt(started);
+   countInTimer=null;recording=true;started=countInStart+4*spb;cursorBeat=0;playbackStartBeat=0;startTransportAt(started);
    lastPitch=-1;lastChange=started;humSegment=null;silenceSince=0;
    if(clickEnabled){nextClickTime=started+.01;clickBeat=0;if(clickTimer)clearInterval(clickTimer);clickTimer=setInterval(runClickScheduler,25)}
    $('record').textContent='● Stop';$('status').textContent='Recording · loop starts at 0.0';loop();
@@ -206,7 +206,7 @@ function loop(){
  }
  raf=requestAnimationFrame(loop)
 }
-function stop(){countInGeneration++;if(countInTimer){clearTimeout(countInTimer);countInTimer=null}if(recording){recording=false;cancelAnimationFrame(raf);if(humSegment)finishHumSegment(humSegment.lastVoiced);silenceSince=0;lastPitch=-1;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;source=null;analyser=null;if(!clickEnabled)stopTransport()}else{if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;source=null;analyser=null} $('record').textContent='● Record';$('status').textContent='Recording stopped';$('pitch').textContent='—';$('meter').style.width='0%'}
+function stop(){countInGeneration++;if(countInTimer){clearTimeout(countInTimer);countInTimer=null}if(recording){recording=false;cancelAnimationFrame(raf);if(humSegment)finishHumSegment(humSegment.lastVoiced);silenceSince=0;lastPitch=-1;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;source=null;analyser=null;stopTransport();cursorBeat=0;playbackStartBeat=0;draw()}else{if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;source=null;analyser=null} $('record').textContent='● Record';$('status').textContent='Recording stopped';$('pitch').textContent='—';$('meter').style.width='0%'}
 const gmInstruments={
  grand_piano:{name:'acoustic_grand_piano',label:'Grand Piano'},
  electric_piano:{name:'electric_piano_1',label:'Electric Piano'},
@@ -238,7 +238,7 @@ function runClickScheduler(){
 }
 async function startClick(){
  audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();
- await audioCtx.resume();clickEnabled=true;nextClickTime=audioCtx.currentTime+.06;clickBeat=0;startTransport();
+ await audioCtx.resume();clickEnabled=true;nextClickTime=audioCtx.currentTime+.06;clickBeat=0;
  if(clickTimer)clearInterval(clickTimer);
  clickTimer=setInterval(runClickScheduler,25);
  $('clickTrack').textContent='♪ Click: On';$('clickTrack').setAttribute('aria-pressed','true');
@@ -247,7 +247,7 @@ async function startClick(){
 function stopClick(){
  clickEnabled=false;if(clickTimer){clearInterval(clickTimer);clickTimer=null}
  $('clickTrack').textContent='♪ Click: Off';$('clickTrack').setAttribute('aria-pressed','false');
- if(!recording)stopTransport();
+ /* Metronome is independent of the piano-roll playhead and transport. */
 }
 function stopPlay(){
  playGeneration++;if(playTimer){clearTimeout(playTimer);playTimer=null}
