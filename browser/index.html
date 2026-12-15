@@ -180,9 +180,23 @@ async function play(){
 }
 function vlq(v){let b=[v&127];while((v>>=7)){b.unshift((v&127)|128)}return b}
 function exportMidi(){const ev=[];notes.forEach(n=>{const st=Math.round(n.start*960),en=Math.round((n.start+n.duration)*960);chordPitches(n.pitch).forEach(pitch=>ev.push({t:st,b:[0x90,pitch,100]},{t:en,b:[0x80,pitch,0]}))});ev.sort((a,b)=>a.t-b.t||(a.b[0]-b.b[0]));let track=[],prev=0;ev.forEach(e=>{track.push(...vlq(e.t-prev),...e.b);prev=e.t});track.push(0,255,47,0);const be=(n)=>[(n>>>24)&255,(n>>>16)&255,(n>>>8)&255,n&255];const bytes=[...Array.from('MThd').map(c=>c.charCodeAt(0)),0,0,0,6,0,0,0,1,1,224,...Array.from('MTrk').map(c=>c.charCodeAt(0)),...be(track.length),...track];const blob=new Blob([new Uint8Array(bytes)],{type:'audio/midi'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='MKM-melody.mid';a.click();URL.revokeObjectURL(a.href)}
-$('record').onclick=()=>recording?stop():start();$('stop').onclick=()=>{stop();stopPlay()};$('play').onclick=play;$('clear').onclick=()=>{stop();stopPlay();notes=[];draw();$('status').textContent='Notes cleared'};$('export').onclick=exportMidi;$('tempo').oninput=e=>$('tempoLabel').textContent=e.target.value+' BPM';$('chordMode').onchange=()=>draw();$('chordType').onchange=()=>draw();$('instrument').onchange=()=>{const spec=gmInstruments[$('instrument').value];$('instrumentHelp').textContent=spec.label+' · sampled General MIDI sound';$('play').textContent='▶ Play '+spec.label};
-$('instrumentHelp').textContent='Sampled General MIDI sounds. Choose chord size and quality below; recorded melody notes become harmonized chords.';
-$('play').textContent='▶ Play Grand Piano';
+function updateChordAvailability(){
+ const isDrum=$('instrument').value==='drum';
+ ['chordMode','chordType'].forEach(id=>{
+  const el=$(id),label=document.querySelector('label[for="'+id+'"]');
+  el.disabled=isDrum;
+  el.style.opacity=isDrum?'.38':'1';
+  el.style.cursor=isDrum?'not-allowed':'pointer';
+  if(label)label.style.opacity=isDrum?'.38':'1';
+ });
+ const spec=gmInstruments[$('instrument').value];
+ $('instrumentHelp').textContent=isDrum
+  ?'Drum Kit selected. Chord voices and chord quality are unavailable for drum sounds.'
+  :spec.label+' selected. Choose chord size and quality, record your melody, then press Play to hear the harmonized notes.';
+ $('play').textContent='▶ Play '+spec.label;
+}
+$('record').onclick=()=>recording?stop():start();$('stop').onclick=()=>{stop();stopPlay()};$('play').onclick=play;$('clear').onclick=()=>{stop();stopPlay();notes=[];draw();$('status').textContent='Notes cleared'};$('export').onclick=exportMidi;$('tempo').oninput=e=>$('tempoLabel').textContent=e.target.value+' BPM';$('chordMode').onchange=()=>draw();$('chordType').onchange=()=>draw();$('instrument').onchange=()=>{updateChordAvailability();draw()};
+updateChordAvailability();
 draw();
 })();
 </script>
