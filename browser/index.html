@@ -143,7 +143,7 @@ function chordPitches(root){
  const intervals={major:[0,4,7],minor:[0,3,7],sus2:[0,2,7],sus4:[0,5,7],diminished:[0,3,6],augmented:[0,4,8]};
  return intervals[$('chordType').value].map(v=>root+v);
 }
-function finishNote(t){if(current){const grid=.5,rawStart=Math.max(0,current.start),snappedStart=notes.length===0?0:Math.max(0,Math.floor((rawStart+0.04)/grid)*grid),rawEnd=Math.max(rawStart+grid,t),snappedEnd=Math.max(snappedStart+grid,Math.round(rawEnd/grid)*grid);current.start=snappedStart;current.duration=snappedEnd-snappedStart;current.pitches=chordPitches(current.pitch);notes.push(current);current=null;draw()}}
+function finishNote(t){if(current){const grid=.25,rawStart=Math.max(0,current.start),snappedStart=notes.length===0?0:Math.max(0,Math.round(rawStart/grid)*grid),rawEnd=Math.max(rawStart+grid,t),snappedEnd=Math.max(snappedStart+grid,Math.round(rawEnd/grid)*grid);current.start=snappedStart;current.duration=snappedEnd-snappedStart;current.pitches=chordPitches(current.pitch);notes.push(current);current=null;draw()}}
 let countInTimer=null,countInGeneration=0;
 async function start(){
  try{
@@ -227,7 +227,7 @@ let soundfontCache={},soundfontLoading={};
 function animateTransport(){if(!transportRunning)return;draw();transportFrame=requestAnimationFrame(animateTransport)}
 function startTransport(){audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();startTransportAt(audioCtx.currentTime)}
 function startTransportAt(when){transportStart=when;transportRunning=true;cancelAnimationFrame(transportFrame);animateTransport()}
-function stopTransport(){if(transportRunning&&audioCtx){const spb=60/(+$('tempo').value),loopBeats=Math.max(4,Math.ceil(notes.reduce((v,n)=>Math.max(v,n.start+n.duration),0)));cursorBeat=playbackStartBeat+((audioCtx.currentTime-transportStart)/spb)%loopBeats;}transportRunning=false;cancelAnimationFrame(transportFrame);draw()}
+function stopTransport(){transportRunning=false;cancelAnimationFrame(transportFrame);cursorBeat=0;playbackStartBeat=0;draw()}
 function scheduleClick(time,beat){
  const osc=audioCtx.createOscillator(),gain=audioCtx.createGain();
  const accented=beat%4===0;
@@ -292,7 +292,8 @@ async function play(){
  try{
   const player=await getSoundfont(key);
   const spb=60/(+$('tempo').value),lastBeat=notes.reduce((v,n)=>Math.max(v,n.start+n.duration),0);
-  playbackStartBeat=Math.min(cursorBeat,Math.max(0,lastBeat-.01));
+  // Every Play press begins at the first recorded chord, never the old stop position.
+  cursorBeat=0;playbackStartBeat=0;
   const cycleBeats=Math.max(.5,lastBeat-playbackStartBeat),cycleSeconds=cycleBeats*spb;
   const generation=playGeneration,firstStart=audioCtx.currentTime+.15;
   startTransportAt(firstStart);
