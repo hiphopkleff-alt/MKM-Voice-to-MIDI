@@ -38,7 +38,7 @@ table{width:100%;border-collapse:collapse;font-size:12px}td,th{text-align:left;p
   <label>Chord quality<select id="chordType"><option value="major">Major</option><option value="minor">Minor</option><option value="sus2">Suspended 2</option><option value="sus4">Suspended 4</option><option value="diminished">Diminished</option><option value="augmented">Augmented</option></select></label>
   <label class="tempo-control">Tempo <span id="tempoLabel">120 BPM</span><input id="tempo" type="range" min="60" max="180" value="120"></label>
   <label>Loop start<select id="loopSize"><option value="2">½ bar</option><option value="4" selected>1 bar</option></select></label>
-  <span id="instrumentHelp" class="notice">In Chord mode, each separate hum creates one chord. Hum the next root note to create the next chord.</span>
+  <span id="instrumentHelp" class="notice">Each separate hum creates one chord. Pause briefly between hums to start the next chord.</span>
  </div>
  <div style="display:flex;align-items:end;gap:22px;margin-top:16px;flex-wrap:wrap">
   <div><div class="notice">DETECTED NOTE</div><div id="pitch">—</div></div>
@@ -49,7 +49,7 @@ table{width:100%;border-collapse:collapse;font-size:12px}td,th{text-align:left;p
 </section>
 <section class="panel">
  <div class="grid">
-  <div><div class="controls" style="justify-content:space-between;margin-bottom:10px"><strong>PIANO ROLL</strong><span class="notice">Three chord notes are shown together · ⅛-beat grid</span><button class="btn" id="clearRoll" type="button">Clear roll</button></div>
+  <div><div class="controls" style="justify-content:space-between;margin-bottom:10px"><strong>PIANO ROLL</strong><span class="notice">Each hum becomes one chord · ⅛-beat grid</span><button class="btn" id="clearRoll" type="button">Clear roll</button></div>
    <div class="rollwrap"><canvas id="pianoKeys" class="piano-keys" width="56" height="340" aria-label="Piano keyboard"></canvas><div class="rollscroll"><canvas id="roll" class="rollcanvas" width="1100" height="340"></canvas></div></div>
   </div>
   <aside class="side">
@@ -63,7 +63,7 @@ table{width:100%;border-collapse:collapse;font-size:12px}td,th{text-align:left;p
 <script>
 (()=>{
 const $=id=>document.getElementById(id), canvas=$('roll'),ctx=canvas.getContext('2d');
-let audioCtx=null,stream=null,source=null,analyser=null,raf=0,recording=false,notes=[],current=null,lastPitch=-1,lastChange=0,started=0,playNodes=[];let pitchWindow=[],candidatePitch=-1,candidateSince=0;
+let audioCtx=null,stream=null,source=null,analyser=null,raf=0,recording=false,notes=[],current=null,lastPitch=-1,lastChange=0,started=0,playNodes=[];let humSegment=null;
 let clickEnabled=false,clickTimer=null,nextClickTime=0,clickBeat=0,transportFrame=0,transportStart=0,transportRunning=false,playTimer=null,playGeneration=0;
 const A4=440;
 function noteName(m){return ['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'][((m%12)+12)%12]+(Math.floor(m/12)-1)}
@@ -138,47 +138,46 @@ async function start(){
   audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();await audioCtx.resume();
   stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
   source=audioCtx.createMediaStreamSource(stream);analyser=audioCtx.createAnalyser();analyser.fftSize=4096;source.connect(analyser);
-  recording=true;started=audioCtx.currentTime;startTransport();if(clickEnabled){nextClickTime=audioCtx.currentTime+.06;clickBeat=0}lastPitch=-1;lastChange=started;pitchWindow=[];candidatePitch=-1;candidateSince=started;$('record').textContent='● Stop';$('status').textContent='Listening to microphone…';loop();
+  recording=true;started=audioCtx.currentTime;startTransport();if(clickEnabled){nextClickTime=audioCtx.currentTime+.06;clickBeat=0}lastPitch=-1;lastChange=started;humSegment=null;$('record').textContent='● Stop';$('status').textContent='Listening to microphone…';loop();
  }catch(e){$('status').textContent='Microphone unavailable: '+e.message}
+}
+function finishHumSegment(endTime){
+ if(!humSegment)return;
+ const seg=humSegment;humSegment=null;
+ const duration=endTime-seg.start;
+ if(duration<.09||seg.samples.length<3)return;
+ const ordered=seg.samples.slice().sort((a,b)=>a-b);
+ const centre=ordered[Math.floor(ordered.length/2)];
+ // Reject octave jumps and brief pitch-tracker mistakes; one continuous hum
+ // is represented by one robust median pitch, not a stream of changing notes.
+ const clean=ordered.filter(p=>Math.abs(p-centre)<=2);
+ if(clean.length<3)return;
+ clean.sort((a,b)=>a-b);
+ const root=clean[Math.floor(clean.length/2)];
+ const bpm=+$('tempo').value;
+ current={pitch:root,pitches:chordPitches(root),start:Math.max(0,(seg.start-started)*bpm/60),duration:0,velocity:100};
+ finishNote(Math.max(0,(seg.lastVoiced-started)*bpm/60));
+ $('status').textContent='Captured 1 chord · hum again for the next chord';
 }
 function loop(){
  if(!recording)return;
  const data=new Float32Array(analyser.fftSize);analyser.getFloatTimeDomainData(data);
- const d=detect(data,audioCtx.sampleRate);
+ const d=detect(data,audioCtx.sampleRate),now=audioCtx.currentTime;
  $('meter').style.width=Math.min(100,d.rms*450)+'%';
- const now=audioCtx.currentTime,t=(now-started)*(+$('tempo').value)/60;
  if(d.m>=0){
-  pitchWindow.push(d.m);if(pitchWindow.length>7)pitchWindow.shift();
+  if(!humSegment)humSegment={start:now,lastVoiced:now,samples:[]};
+  humSegment.lastVoiced=now;
+  humSegment.samples.push(d.m);
+  if(humSegment.samples.length>180)humSegment.samples.shift();
+  $('pitch').textContent=noteName(d.m);
  }else{
-  pitchWindow.length=0;
- }
- const sorted=[...pitchWindow].sort((a,b)=>a-b);
- const stablePitch=sorted.length>=3?sorted[Math.floor(sorted.length/2)]:-1;
- $('pitch').textContent=stablePitch>=0?noteName(stablePitch):'—';
- if(stablePitch>=0){
-  if(stablePitch!==candidatePitch){candidatePitch=stablePitch;candidateSince=now}
-  // Require a steady new pitch before ending the previous hum. Small vocal vibrato
-  // and brief tracking errors therefore remain part of the same hum/chord.
-  const changedEnough=lastPitch<0||Math.abs(stablePitch-lastPitch)>=2;
-  if(lastPitch<0){
-   if(now-candidateSince>=.07){
-    current={pitch:stablePitch,pitches:chordPitches(stablePitch),start:Math.max(0,t-.07*(+$('tempo').value)/60),duration:0,velocity:100};
-    lastPitch=stablePitch;lastChange=now;
-   }
-  }else if(changedEnough&&now-candidateSince>=.12){
-   finishNote(t);
-   current={pitch:stablePitch,pitches:chordPitches(stablePitch),start:Math.max(0,t-.10*(+$('tempo').value)/60),duration:0,velocity:100};
-   lastPitch=stablePitch;lastChange=now;
-  }else if(!changedEnough){
-   // Follow the stable centre of the same hum without creating another chord.
-   lastPitch=stablePitch;lastChange=now;
-  }
- }else if(lastPitch>=0&&now-lastChange>.24){
-  finishNote(t);lastPitch=-1;candidatePitch=-1;
+  $('pitch').textContent='—';
+  // A short gap between frames is tolerated. Only a real pause closes the hum.
+  if(humSegment&&now-humSegment.lastVoiced>=.20)finishHumSegment(humSegment.lastVoiced);
  }
  raf=requestAnimationFrame(loop)
 }
-function stop(){if(recording){recording=false;cancelAnimationFrame(raf);finishNote((audioCtx.currentTime-started)*(+$('tempo').value)/60);lastPitch=-1;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;source=null;analyser=null;if(!clickEnabled)stopTransport();$('record').textContent='● Record';$('status').textContent='Recording stopped';$('pitch').textContent='—';$('meter').style.width='0%'}}
+function stop(){if(recording){recording=false;cancelAnimationFrame(raf);if(humSegment)finishHumSegment(humSegment.lastVoiced);lastPitch=-1;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;source=null;analyser=null;if(!clickEnabled)stopTransport();$('record').textContent='● Record';$('status').textContent='Recording stopped';$('pitch').textContent='—';$('meter').style.width='0%'}}
 const gmInstruments={
  grand_piano:{name:'acoustic_grand_piano',label:'Grand Piano'},
  electric_piano:{name:'electric_piano_1',label:'Electric Piano'},
