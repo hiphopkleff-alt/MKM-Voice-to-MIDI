@@ -12,7 +12,7 @@ main{max-width:1250px;margin:auto;padding:22px clamp(12px,3vw,30px) 50px}
 .panel{background:rgba(20,31,52,.94);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:16px;box-shadow:0 12px 30px #0003}
 .controls{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.btn{border:1px solid #3c5578;background:#233653;color:var(--text);padding:11px 17px;border-radius:9px;font-weight:650;cursor:pointer}.btn:disabled{opacity:.45;cursor:not-allowed}.record{background:#672b42;border-color:#a54b67}.play{background:#12604f;border-color:#249b7e}.primary{background:#14566b;border-color:#2c9eb7}
 .status{margin-left:auto;color:var(--muted)}#pitch{font-size:27px;font-weight:750;color:var(--cyan)}.meter{height:8px;background:#0b1424;border-radius:10px;overflow:hidden;margin-top:9px}.meter span{display:block;height:100%;width:0;background:linear-gradient(90deg,#28b88e,#48d9e8)}
-.grid{display:grid;grid-template-columns:1fr 250px;gap:14px}.rollwrap{overflow:auto;background:#0b1424;border:1px solid var(--line);border-radius:10px}canvas{display:block;min-width:720px;width:100%;height:340px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 250px;gap:14px}.rollwrap{display:grid;grid-template-columns:56px minmax(0,1fr);overflow:hidden;background:#0b1424;border:1px solid var(--line);border-radius:10px}.piano-keys{display:block;width:56px;height:340px;flex:none;background:#111e32;border-right:2px solid #7186a5}.rollscroll{min-width:0;overflow-x:auto;overflow-y:hidden}canvas.rollcanvas{display:block;width:1100px;max-width:none;height:340px}
 .side h3{margin:0 0 12px;font-size:14px}.side p{color:var(--muted);font-size:12px}.readout{font-size:12px;color:var(--muted);margin-top:8px}
 table{width:100%;border-collapse:collapse;font-size:12px}td,th{text-align:left;padding:7px;border-bottom:1px solid #263752}th{color:var(--muted)}
 .notice{color:var(--muted);font-size:12px}.foot{font-size:12px;color:var(--muted);text-align:center;margin-top:24px}
@@ -41,7 +41,7 @@ table{width:100%;border-collapse:collapse;font-size:12px}td,th{text-align:left;p
 <section class="panel">
  <div class="grid">
   <div><div class="controls" style="justify-content:space-between;margin-bottom:10px"><strong>PIANO ROLL</strong><span class="notice">Recorded notes appear here</span></div>
-   <div class="rollwrap"><canvas id="roll" width="1100" height="340"></canvas></div>
+   <div class="rollwrap"><canvas id="pianoKeys" class="piano-keys" width="56" height="340" aria-label="Piano keyboard"></canvas><div class="rollscroll"><canvas id="roll" class="rollcanvas" width="1100" height="340"></canvas></div></div>
   </div>
   <aside class="side">
    <div><h3>Playback</h3><p>Playback uses the exact MIDI pitches and note lengths captured in this session, using a built-in browser tone.</p><label class="notice">Tempo <strong id="tempoLabel">120 BPM</strong></label><input id="tempo" type="range" min="60" max="180" value="120" style="width:100%"></div>
@@ -85,22 +85,21 @@ function detect(buf,sr){
  return {m:freqToMidi(hz),rms,confidence};
 }
 function draw(){
- const W=canvas.width,H=canvas.height,row=12,top=84,keyW=55,sec=Math.max(5,notes.reduce((v,n)=>Math.max(v,n.start+n.duration),0)+1),px=Math.max(85,(W-keyW)/sec);
- ctx.clearRect(0,0,W,H);ctx.fillStyle='#0b1424';ctx.fillRect(0,0,W,H);
- // Timeline grid to the right of the restored vertical piano keyboard.
+ const W=canvas.width,H=canvas.height,row=12,top=84,sec=Math.max(5,notes.reduce((v,n)=>Math.max(v,n.start+n.duration),0)+1),px=Math.max(85,W/sec);
+ // Draw the piano keyboard on its own fixed canvas so it cannot scroll out of view.
+ const keys=$('pianoKeys'),kctx=keys.getContext('2d');
+ kctx.clearRect(0,0,keys.width,keys.height);
  for(let i=0;i<36;i++){
   const m=top-i,y=i*row,isBlack=[1,3,6,8,10].includes(m%12);
-  ctx.fillStyle=isBlack?'#111e32':'#17253b';ctx.fillRect(keyW,y,W-keyW,row);
-  ctx.strokeStyle='#263752';ctx.beginPath();ctx.moveTo(keyW,y+row);ctx.lineTo(W,y+row);ctx.stroke();
-  // White and black piano keys, aligned exactly with the pitch rows.
-  ctx.fillStyle=isBlack?'#101318':'#e6edf5';ctx.fillRect(0,y,isBlack?35:keyW,row);
-  ctx.strokeStyle=isBlack?'#05080d':'#9aa9ba';ctx.strokeRect(0,y,keyW,row);
-  if(isBlack){ctx.fillStyle='#05070a';ctx.fillRect(0,y,35,row-1)}
-  if(m%12===0){ctx.fillStyle=isBlack?'#ffffff':'#26364b';ctx.font='9px system-ui';ctx.fillText(noteName(m),isBlack?3:4,y+9)}
+  kctx.fillStyle=isBlack?'#101318':'#e6edf5';kctx.fillRect(0,y,isBlack?38:56,row);
+  kctx.strokeStyle=isBlack?'#05080d':'#9aa9ba';kctx.strokeRect(0,y,56,row);
+  if(isBlack){kctx.fillStyle='#05070a';kctx.fillRect(0,y,38,row-1)}
+  if(m%12===0){kctx.fillStyle=isBlack?'#fff':'#26364b';kctx.font='9px system-ui';kctx.fillText(noteName(m),isBlack?3:4,y+9)}
  }
- ctx.strokeStyle='#7186a5';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(keyW,0);ctx.lineTo(keyW,H);ctx.stroke();ctx.lineWidth=1;
- for(let t=0;t<sec;t+=.25){const x=keyW+t*px;ctx.strokeStyle=(Math.round(t*4)%4===0)?'#435979':'#243650';ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke()}
- notes.forEach(n=>{const y=(top-n.pitch)*row;ctx.fillStyle='#29c89a';ctx.fillRect(keyW+n.start*px,y+1,Math.max(5,n.duration*px),row-2);ctx.fillStyle='#06251e';ctx.font='10px system-ui';ctx.fillText(noteName(n.pitch),keyW+3+n.start*px,y+10)});
+ ctx.clearRect(0,0,W,H);ctx.fillStyle='#0b1424';ctx.fillRect(0,0,W,H);
+ for(let i=0;i<36;i++){const y=i*row;const m=top-i;ctx.fillStyle=[1,3,6,8,10].includes(m%12)?'#111e32':'#17253b';ctx.fillRect(0,y,W,row);ctx.strokeStyle='#263752';ctx.beginPath();ctx.moveTo(0,y+row);ctx.lineTo(W,y+row);ctx.stroke()}
+ for(let t=0;t<sec;t+=.25){const x=t*px;ctx.strokeStyle=(Math.round(t*4)%4===0)?'#435979':'#243650';ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke()}
+ notes.forEach(n=>{const y=(top-n.pitch)*row;ctx.fillStyle='#29c89a';ctx.fillRect(n.start*px,y+1,Math.max(5,n.duration*px),row-2);ctx.fillStyle='#06251e';ctx.font='10px system-ui';ctx.fillText(noteName(n.pitch),3+n.start*px,y+10)});
  $('count').textContent=notes.length;$('play').disabled=!notes.length;$('export').disabled=!notes.length;
  $('notes').innerHTML=notes.length?notes.map(n=>'<tr><td>'+noteName(n.pitch)+'</td><td>'+n.start.toFixed(2)+'s</td><td>'+n.duration.toFixed(2)+'s</td></tr>').join(''):'<tr><td colspan="3">No notes yet</td></tr>';
 }
