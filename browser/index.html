@@ -13,7 +13,7 @@ main{max-width:1250px;margin:auto;padding:22px clamp(12px,3vw,30px) 50px}
 .controls{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.btn{width:82px;height:38px;min-width:82px;padding:0 4px;border:1px solid #3c5578;background:#233653;color:var(--text);border-radius:9px;font-size:11px;font-weight:650;line-height:1;white-space:nowrap;cursor:pointer}.btn:disabled{opacity:.45;cursor:not-allowed}.record{background:#672b42;border-color:#a54b67}.play{background:#12604f;border-color:#249b7e}.primary{background:#14566b;border-color:#2c9eb7}
 .status{margin-left:auto;color:var(--muted)}#pitch{font-size:27px;font-weight:750;color:var(--cyan)}.meter{height:8px;background:#0b1424;border-radius:10px;overflow:hidden;margin-top:9px}.meter span{display:block;height:100%;width:0;background:linear-gradient(90deg,#28b88e,#48d9e8)}
 .grid{display:grid;grid-template-columns:minmax(0,1fr) 250px;gap:14px}.rollwrap{display:grid;grid-template-columns:56px minmax(0,1fr);max-height:340px;overflow-y:auto;overflow-x:hidden;background:#0b1424;border:1px solid var(--line);border-radius:10px;align-items:start}.piano-keys{display:block;width:56px;height:auto;flex:none;background:#111e32;border-right:2px solid #7186a5}.rollscroll{min-width:0;overflow-x:auto;overflow-y:visible}canvas.rollcanvas{display:block;width:1100px;max-width:none;height:auto}
-.side h3{margin:0 0 12px;font-size:14px}.side p{color:var(--muted);font-size:12px}.readout{font-size:12px;color:var(--muted);margin-top:8px}
+.roll-toolbar{display:flex;flex-direction:column;gap:9px;margin-bottom:10px}.roll-title{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.roll-transport{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.roll-transport .btn{flex:1 1 auto;min-width:74px;height:42px;font-size:12px}@media(max-width:600px){.roll-transport{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}.roll-transport .btn{width:100%;min-width:0;height:44px;padding:0 2px;font-size:11px}.roll-title{gap:7px}.roll-title .notice{font-size:10px}}.side h3{margin:0 0 12px;font-size:14px}.side p{color:var(--muted);font-size:12px}.readout{font-size:12px;color:var(--muted);margin-top:8px}
 table{width:100%;border-collapse:collapse;font-size:12px}td,th{text-align:left;padding:7px;border-bottom:1px solid #263752}th{color:var(--muted)}
 .notice{color:var(--muted);font-size:12px}.foot{font-size:12px;color:var(--muted);text-align:center;margin-top:24px}
 @media(max-width:760px){.grid{grid-template-columns:1fr}.status{width:100%;margin:4px 0 0}.side{display:grid;grid-template-columns:1fr 1fr;gap:10px}.side h3{grid-column:1/-1}}
@@ -23,15 +23,7 @@ table{width:100%;border-collapse:collapse;font-size:12px}td,th{text-align:left;p
 <header><div><h1>MKM VOICE-TO-MIDI</h1><small>Live melody capture · piano roll · playback</small></div><small>Browser test · microphone stays on your device</small></header>
 <main>
 <section class="panel">
- <div class="controls">
-  <button class="btn record" id="record">● Record</button>
-  <button class="btn play" id="play" disabled>▶ Play</button>
-  <button class="btn" id="stop">■ Stop</button>
-  <button class="btn primary" id="clickTrack" aria-pressed="false">♪ Click: Off</button>
-  <button class="btn" id="clear">Clear notes</button>
-  <button class="btn primary" id="export" disabled>MIDI</button>
-  <span class="status" id="status">Microphone not started</span>
- </div>
+ <div class="controls"><span class="status" id="status">Microphone not started</span></div>
  <div class="transport-settings" aria-label="Instrument and chord settings">
   <label>Instrument<select id="instrument"><option value="grand_piano">Grand Piano</option><option value="electric_piano">Electric Piano</option><option value="organ">Organ</option><option value="synth_lead">Synth Lead</option><option value="guitar">Guitar</option><option value="bass">Bass</option><option value="drum">Drum Kit</option></select></label>
   <label>Play mode<select id="chordMode"><option value="1">Single note</option><option value="3" selected>Chord</option></select></label>
@@ -49,7 +41,18 @@ table{width:100%;border-collapse:collapse;font-size:12px}td,th{text-align:left;p
 </section>
 <section class="panel">
  <div class="grid">
-  <div><div class="controls" style="justify-content:space-between;margin-bottom:10px"><strong>PIANO ROLL</strong><span class="notice">Each hum becomes one chord · ⅛-beat grid</span><button class="btn" id="clearRoll" type="button">Clear roll</button></div>
+  <div><div class="roll-toolbar">
+    <div class="roll-title"><strong>PIANO ROLL</strong><span class="notice">Each hum becomes one chord · ⅛-beat grid</span></div>
+    <div class="roll-transport" aria-label="Piano roll transport">
+     <button class="btn record" id="record">● Record</button>
+     <button class="btn play" id="play" disabled>▶ Play</button>
+     <button class="btn" id="stop">■ Stop</button>
+     <button class="btn primary" id="clickTrack" aria-pressed="false">♪ Click: Off</button>
+     <button class="btn" id="clear">Clear notes</button>
+     <button class="btn primary" id="export" disabled>MIDI</button>
+     <button class="btn" id="clearRoll" type="button">Clear roll</button>
+    </div>
+   </div>
    <div class="rollwrap"><canvas id="pianoKeys" class="piano-keys" width="56" height="340" aria-label="Piano keyboard"></canvas><div class="rollscroll"><canvas id="roll" class="rollcanvas" width="1100" height="340"></canvas></div></div>
   </div>
   <aside class="side">
