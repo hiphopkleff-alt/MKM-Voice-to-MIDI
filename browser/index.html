@@ -37,6 +37,7 @@ table{width:100%;border-collapse:collapse;font-size:12px}td,th{text-align:left;p
   <label>Chord voices<select id="chordMode"><option value="1">Single note</option><option value="3" selected>3 notes · Triad</option><option value="4">4 notes · Seventh</option><option value="5">5 notes · Add 9th</option><option value="6">6 notes · Extended</option></select></label>
   <label>Chord quality<select id="chordType"><option value="major">Major</option><option value="minor">Minor</option><option value="sus2">Suspended 2</option><option value="sus4">Suspended 4</option><option value="diminished">Diminished</option><option value="augmented">Augmented</option></select></label>
   <label class="tempo-control">Tempo <span id="tempoLabel">120 BPM</span><input id="tempo" type="range" min="60" max="180" value="120"></label>
+  <label>Loop start<select id="loopSize"><option value="2">½ bar</option><option value="4" selected>1 bar</option></select></label>
   <span id="instrumentHelp" class="notice">Choose instrument and chord settings before recording.</span>
  </div>
  <div style="display:flex;align-items:end;gap:22px;margin-top:16px;flex-wrap:wrap">
@@ -63,7 +64,7 @@ table{width:100%;border-collapse:collapse;font-size:12px}td,th{text-align:left;p
 (()=>{
 const $=id=>document.getElementById(id), canvas=$('roll'),ctx=canvas.getContext('2d');
 let audioCtx=null,stream=null,source=null,analyser=null,raf=0,recording=false,notes=[],current=null,lastPitch=-1,lastChange=0,started=0,playNodes=[];
-let clickEnabled=false,clickTimer=null,nextClickTime=0,clickBeat=0;
+let clickEnabled=false,clickTimer=null,nextClickTime=0,clickBeat=0,transportFrame=0,transportStart=0,transportRunning=false;
 const A4=440;
 function noteName(m){return ['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'][((m%12)+12)%12]+(Math.floor(m/12)-1)}
 function freqToMidi(f){return Math.round(69+12*Math.log2(f/A4))}
@@ -94,7 +95,11 @@ function detect(buf,sr){
  return {m:freqToMidi(hz),rms,confidence};
 }
 function draw(){
- const W=canvas.width,H=canvas.height,row=12,top=84,sec=Math.max(5,notes.reduce((v,n)=>Math.max(v,n.start+n.duration),0)+1),px=Math.max(85,W/sec);
+ const H=canvas.height,row=12,top=84,elapsed=transportRunning&&audioCtx?Math.max(0,audioCtx.currentTime-transportStart):0;
+ const loopSeconds=(+$('loopSize').value)*60/(+$('tempo').value);
+ const noteEnd=notes.reduce((v,n)=>Math.max(v,n.start+n.duration),0);
+ const sec=Math.max(5,noteEnd+1,elapsed+1,Math.ceil(elapsed/loopSeconds)*loopSeconds+1),px=110;
+ const W=Math.max(1100,Math.ceil(sec*px));if(canvas.width!==W)canvas.width=W;
  // Draw the piano keyboard on its own fixed canvas so it cannot scroll out of view.
  const keys=$('pianoKeys'),kctx=keys.getContext('2d');
  kctx.clearRect(0,0,keys.width,keys.height);
@@ -108,8 +113,15 @@ function draw(){
  ctx.clearRect(0,0,W,H);ctx.fillStyle='#0b1424';ctx.fillRect(0,0,W,H);
  for(let i=0;i<36;i++){const y=i*row;const m=top-i;ctx.fillStyle=[1,3,6,8,10].includes(m%12)?'#111e32':'#17253b';ctx.fillRect(0,y,W,row);ctx.strokeStyle='#263752';ctx.beginPath();ctx.moveTo(0,y+row);ctx.lineTo(W,y+row);ctx.stroke()}
  for(let t=0;t<sec;t+=.25){const x=t*px;ctx.strokeStyle=(Math.round(t*4)%4===0)?'#435979':'#243650';ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke()}
+ const barSeconds=4*60/(+$('tempo').value);
+ for(let t=0;t<sec;t+=barSeconds){const x=t*px;ctx.strokeStyle='#6a83a8';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke();ctx.lineWidth=1}
+ const loopEnd=Math.max(loopSeconds,Math.ceil((elapsed+.001)/loopSeconds)*loopSeconds);
+ ctx.fillStyle='#43d7e8';ctx.globalAlpha=.055;ctx.fillRect(0,0,loopEnd*px,H);ctx.globalAlpha=1;
+ ctx.fillStyle='#91a6c5';ctx.font='10px system-ui';ctx.fillText('LOOP · '+Math.ceil(loopEnd/loopSeconds)+' sections',8,12);
+ if(transportRunning){const x=elapsed*px;ctx.strokeStyle='#ffcf66';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke();ctx.fillStyle='#ffcf66';ctx.beginPath();ctx.moveTo(x-5,0);ctx.lineTo(x+5,0);ctx.lineTo(x,8);ctx.fill()}
  notes.forEach(n=>{chordPitches(n.pitch).forEach((pitch,index)=>{const y=(top-pitch)*row;ctx.fillStyle=index===0?'#29c89a':'#43a9e8';ctx.fillRect(n.start*px,y+1,Math.max(5,n.duration*px),row-2);ctx.fillStyle='#06251e';ctx.font='10px system-ui';ctx.fillText(noteName(pitch),3+n.start*px,y+10)})});
  $('count').textContent=notes.length;$('play').disabled=!notes.length;$('export').disabled=!notes.length;
+ if(transportRunning){const scroller=document.querySelector('.rollscroll'),head=elapsed*px;if(head>scroller.scrollLeft+scroller.clientWidth-90)scroller.scrollLeft=Math.max(0,head-scroller.clientWidth+90)}
  $('notes').innerHTML=notes.length?notes.map(n=>'<tr><td>'+noteName(n.pitch)+'</td><td>'+n.start.toFixed(2)+'s</td><td>'+n.duration.toFixed(2)+'s</td></tr>').join(''):'<tr><td colspan="3">No notes yet</td></tr>';
 }
 function chordPitches(root){
@@ -131,7 +143,7 @@ async function start(){
   audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();await audioCtx.resume();
   stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
   source=audioCtx.createMediaStreamSource(stream);analyser=audioCtx.createAnalyser();analyser.fftSize=4096;source.connect(analyser);
-  recording=true;started=audioCtx.currentTime;lastPitch=-1;lastChange=started;$('record').textContent='● Stop';$('status').textContent='Listening to microphone…';loop();
+  recording=true;started=audioCtx.currentTime;startTransport();lastPitch=-1;lastChange=started;$('record').textContent='● Stop';$('status').textContent='Listening to microphone…';loop();
  }catch(e){$('status').textContent='Microphone unavailable: '+e.message}
 }
 function loop(){
@@ -140,7 +152,7 @@ function loop(){
  if(d.m!==lastPitch){if(d.m>=0){if(lastPitch>=0)finishNote(t);else if(current)finishNote(t);current={pitch:d.m,start:Math.max(0,t-.045),duration:0,velocity:100};lastPitch=d.m;lastChange=t}else{if(lastPitch>=0){finishNote(t);lastPitch=-1}}}
  raf=requestAnimationFrame(loop)
 }
-function stop(){if(recording){recording=false;cancelAnimationFrame(raf);finishNote(audioCtx.currentTime-started);lastPitch=-1;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;source=null;analyser=null;$('record').textContent='● Record';$('status').textContent='Recording stopped';$('pitch').textContent='—';$('meter').style.width='0%'}}
+function stop(){if(recording){recording=false;cancelAnimationFrame(raf);finishNote(audioCtx.currentTime-started);lastPitch=-1;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;source=null;analyser=null;if(!clickEnabled)stopTransport();$('record').textContent='● Record';$('status').textContent='Recording stopped';$('pitch').textContent='—';$('meter').style.width='0%'}}
 const gmInstruments={
  grand_piano:{name:'acoustic_grand_piano',label:'Grand Piano'},
  electric_piano:{name:'electric_piano_1',label:'Electric Piano'},
@@ -151,6 +163,9 @@ const gmInstruments={
  drum:{name:'percussion',label:'Drum Kit'}
 };
 let soundfontCache={},soundfontLoading={};
+function animateTransport(){if(!transportRunning)return;draw();transportFrame=requestAnimationFrame(animateTransport)}
+function startTransport(){audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();transportStart=audioCtx.currentTime;transportRunning=true;cancelAnimationFrame(transportFrame);animateTransport()}
+function stopTransport(){transportRunning=false;cancelAnimationFrame(transportFrame);draw()}
 function scheduleClick(time,beat){
  const osc=audioCtx.createOscillator(),gain=audioCtx.createGain();
  const accented=beat%4===0;
@@ -168,7 +183,7 @@ function runClickScheduler(){
 }
 async function startClick(){
  audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();
- await audioCtx.resume();clickEnabled=true;nextClickTime=audioCtx.currentTime+.06;clickBeat=0;
+ await audioCtx.resume();clickEnabled=true;nextClickTime=audioCtx.currentTime+.06;clickBeat=0;startTransport();
  if(clickTimer)clearInterval(clickTimer);
  clickTimer=setInterval(runClickScheduler,25);
  $('clickTrack').textContent='♪ Click: On';$('clickTrack').setAttribute('aria-pressed','true');
@@ -230,7 +245,7 @@ function updateChordAvailability(){
   :spec.label+' selected. Choose chord size and quality, record your melody, then press Play to hear the harmonized notes.';
  $('play').textContent='▶ Play';
 }
-$('record').onclick=()=>recording?stop():start();$('clickTrack').onclick=()=>clickEnabled?stopClick():startClick().catch(e=>$('status').textContent='Click unavailable: '+e.message);$('stop').onclick=()=>{stop();stopPlay();stopClick()};$('play').onclick=play;$('clear').onclick=()=>{stop();stopPlay();notes=[];draw();$('status').textContent='Notes cleared'};$('export').onclick=exportMidi;$('tempo').oninput=e=>$('tempoLabel').textContent=e.target.value+' BPM';$('chordMode').onchange=()=>draw();$('chordType').onchange=()=>draw();$('instrument').onchange=()=>{updateChordAvailability();draw()};
+$('record').onclick=()=>recording?stop():start();$('clickTrack').onclick=()=>clickEnabled?stopClick():startClick().catch(e=>$('status').textContent='Click unavailable: '+e.message);$('stop').onclick=()=>{stop();stopPlay();stopClick();stopTransport()};$('play').onclick=play;$('clear').onclick=()=>{stop();stopPlay();notes=[];draw();$('status').textContent='Notes cleared'};$('export').onclick=exportMidi;$('tempo').oninput=e=>{$('tempoLabel').textContent=e.target.value+' BPM';draw()};$('loopSize').onchange=draw;$('chordMode').onchange=()=>draw();$('chordType').onchange=()=>draw();$('instrument').onchange=()=>{updateChordAvailability();draw()};
 updateChordAvailability();
 draw();
 })();
