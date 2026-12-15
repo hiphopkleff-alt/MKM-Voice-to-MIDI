@@ -17,7 +17,7 @@ main{max-width:1250px;margin:auto;padding:22px clamp(12px,3vw,30px) 50px}
 table{width:100%;border-collapse:collapse;font-size:12px}td,th{text-align:left;padding:7px;border-bottom:1px solid #263752}th{color:var(--muted)}
 .notice{color:var(--muted);font-size:12px}.foot{font-size:12px;color:var(--muted);text-align:center;margin-top:24px}
 @media(max-width:760px){.grid{grid-template-columns:1fr}.status{width:100%;margin:4px 0 0}.side{display:grid;grid-template-columns:1fr 1fr;gap:10px}.side h3{grid-column:1/-1}}
-</style>
+.transport-settings{display:flex;align-items:end;gap:9px;flex-wrap:wrap;margin-top:12px;padding:10px;background:#0b1424;border:1px solid #2a3b59;border-radius:10px}.transport-settings label{display:flex;flex-direction:column;gap:4px;color:var(--muted);font-size:11px;font-weight:650}.transport-settings select{min-width:130px;max-width:190px;padding:8px 10px;border-radius:7px;background:#17253b;color:var(--text);border:1px solid #3c5578;font:inherit;font-size:12px}.transport-settings .tempo-control{min-width:145px}.transport-settings input[type=range]{width:145px;margin:4px 0}.transport-settings #instrumentHelp{flex:1;min-width:170px;align-self:center}.transport-settings select:disabled{opacity:.38;cursor:not-allowed}@media(max-width:600px){.transport-settings{gap:7px}.transport-settings label{flex:1;min-width:calc(50% - 8px)}.transport-settings select{width:100%;max-width:none;min-width:0}.transport-settings .tempo-control input{width:100%}.transport-settings #instrumentHelp{min-width:100%}}</style>
 </head>
 <body>
 <header><div><h1>MKM VOICE-TO-MIDI</h1><small>Live melody capture · piano roll · playback</small></div><small>Browser test · microphone stays on your device</small></header>
@@ -30,6 +30,13 @@ table{width:100%;border-collapse:collapse;font-size:12px}td,th{text-align:left;p
   <button class="btn" id="clear">Clear notes</button>
   <button class="btn primary" id="export" disabled>Export MIDI</button>
   <span class="status" id="status">Microphone not started</span>
+ </div>
+ <div class="transport-settings" aria-label="Instrument and chord settings">
+  <label>Instrument<select id="instrument"><option value="grand_piano">Grand Piano</option><option value="electric_piano">Electric Piano</option><option value="organ">Organ</option><option value="synth_lead">Synth Lead</option><option value="guitar">Guitar</option><option value="bass">Bass</option><option value="drum">Drum Kit</option></select></label>
+  <label>Chord voices<select id="chordMode"><option value="1">Single note</option><option value="3" selected>3 notes · Triad</option><option value="4">4 notes · Seventh</option><option value="5">5 notes · Add 9th</option><option value="6">6 notes · Extended</option></select></label>
+  <label>Chord quality<select id="chordType"><option value="major">Major</option><option value="minor">Minor</option><option value="sus2">Suspended 2</option><option value="sus4">Suspended 4</option><option value="diminished">Diminished</option><option value="augmented">Augmented</option></select></label>
+  <label class="tempo-control">Tempo <span id="tempoLabel">120 BPM</span><input id="tempo" type="range" min="60" max="180" value="120"></label>
+  <span id="instrumentHelp" class="notice">Choose instrument and chord settings before recording.</span>
  </div>
  <div style="display:flex;align-items:end;gap:22px;margin-top:16px;flex-wrap:wrap">
   <div><div class="notice">DETECTED NOTE</div><div id="pitch">—</div></div>
@@ -44,7 +51,6 @@ table{width:100%;border-collapse:collapse;font-size:12px}td,th{text-align:left;p
    <div class="rollwrap"><canvas id="pianoKeys" class="piano-keys" width="56" height="340" aria-label="Piano keyboard"></canvas><div class="rollscroll"><canvas id="roll" class="rollcanvas" width="1100" height="340"></canvas></div></div>
   </div>
   <aside class="side">
-   <div><h3>Instrument & Chords</h3><label class="notice" for="instrument">Choose playback sound</label><select id="instrument" style="display:block;width:100%;margin:6px 0 12px;padding:10px;border-radius:8px;background:#0b1424;color:#edf4ff;border:1px solid #3c5578"><option value="grand_piano">Grand Piano</option><option value="electric_piano">Electric Piano</option><option value="organ">Organ</option><option value="synth_lead">Synth Lead</option><option value="guitar">Guitar</option><option value="bass">Bass</option><option value="drum">Drum Kit</option></select><p id="instrumentHelp" class="notice">Real sampled General MIDI instruments load when you press Play.</p><label class="notice" for="chordMode">Chord voices</label><select id="chordMode" style="display:block;width:100%;margin:6px 0;padding:10px;border-radius:8px;background:#0b1424;color:#edf4ff;border:1px solid #3c5578"><option value="1">Single note</option><option value="3" selected>3 notes · Triad</option><option value="4">4 notes · Seventh</option><option value="5">5 notes · Add 9th</option><option value="6">6 notes · Extended chord</option></select><label class="notice" for="chordType">Chord quality</label><select id="chordType" style="display:block;width:100%;margin:6px 0 12px;padding:10px;border-radius:8px;background:#0b1424;color:#edf4ff;border:1px solid #3c5578"><option value="major">Major</option><option value="minor">Minor</option><option value="sus2">Suspended 2</option><option value="sus4">Suspended 4</option><option value="diminished">Diminished</option><option value="augmented">Augmented</option></select><label class="notice">Tempo <strong id="tempoLabel">120 BPM</strong></label><input id="tempo" type="range" min="60" max="180" value="120" style="width:100%"></div>
    <div><h3>Captured notes</h3><div style="max-height:235px;overflow:auto"><table><thead><tr><th>Note</th><th>Start</th><th>Length</th></tr></thead><tbody id="notes"><tr><td colspan="3">No notes yet</td></tr></tbody></table></div></div>
   </aside>
  </div>
