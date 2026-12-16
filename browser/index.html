@@ -133,7 +133,7 @@ function draw(){
   const vals=humSegment.samples.slice().sort((a,b)=>a-b),root=vals[Math.floor(vals.length/2)];
   visibleNotes.push({pitch:root,pitches:chordPitches(root),start:Math.max(0,(humSegment.start-started)*(+$('tempo').value)/60),duration:Math.max(.08,recordingBeat-Math.max(0,(humSegment.start-started)*(+$('tempo').value)/60)),preview:true});
  }
- visibleNotes.forEach(n=>{(n.pitches||chordPitches(n.pitch)).forEach((pitch,index)=>{const y=(top-pitch)*row;ctx.fillStyle=n.preview?'#f4c66a':(index===0?'#29c89a':'#43a9e8');ctx.globalAlpha=n.preview?.8:1;ctx.fillRect(n.start*px,y+1,Math.max(5,n.duration*px),row-2);ctx.globalAlpha=1;ctx.fillStyle=n.preview?'#38280a':'#06251e';ctx.font='10px system-ui';ctx.fillText(noteName(pitch),3+n.start*px,y+10)})});
+ visibleNotes.forEach(n=>{(n.pitches||chordPitches(n.pitch)).forEach((pitch,index)=>{const y=(top-pitch)*row;ctx.fillStyle=n.preview?'#f4c66a':(index===0?'#29c89a':'#43a9e8');ctx.globalAlpha=n.preview?.8:1;ctx.fillRect(n.start*px,y+1,Math.max(5,n.duration*px),row-2);ctx.globalAlpha=1;ctx.fillStyle=n.preview?'#38280a':'#06251e';ctx.font='10px system-ui';ctx.fillText(noteName(pitch),3+n.start*px,y+10);if(n.lead&&n.bends&&index===0&&n.bends.length>1){ctx.save();ctx.strokeStyle='#ffe08a';ctx.lineWidth=2;ctx.beginPath();n.bends.forEach((b,i)=>{const bx=(n.start+b.t)*px,by=y+row/2-b.cents/200*row*1.5;i?ctx.lineTo(bx,by):ctx.moveTo(bx,by)});ctx.stroke();ctx.restore()}})});
  $('count').textContent=notes.length;$('play').disabled=!notes.length;$('export').disabled=!notes.length;
  // Keep the piano-roll grid stationary; do not auto-scroll with the playhead.
  $('notes').innerHTML=notes.length?notes.map(n=>'<tr><td>'+(n.pitches||chordPitches(n.pitch)).map(noteName).join(' + ')+'</td><td>'+n.start.toFixed(2)+' beats</td><td>'+n.duration.toFixed(2)+' beats</td></tr>').join(''):'<tr><td colspan="3">No notes yet</td></tr>';
@@ -189,20 +189,18 @@ function finishLeadNote(endTime){
  const seg=leadSegment;leadSegment=null;
  const bpm=+$('tempo').value,rawStart=Math.max(0,(seg.start-started)*bpm/60),rawEnd=Math.max(rawStart+.06,(endTime-started)*bpm/60);
  // Lead phrases keep their performed timing; do not quantize or force notes onto a grid.
- notes.push({pitch:Math.round(seg.pitch),pitches:[Math.round(seg.pitch)],start:rawStart,duration:rawEnd-rawStart,velocity:100,lead:true});
+ notes.push({pitch:Math.round(seg.pitch),pitches:[Math.round(seg.pitch)],start:rawStart,duration:rawEnd-rawStart,velocity:100,lead:true,bends:(seg.bends||[]).map(p=>({t:Math.max(0,(p.time-seg.start)*bpm/60),cents:Math.max(-200,Math.min(200,p.cents))}))});
  notes.sort((a,b)=>a.start-b.start);draw();
 }
 function processLeadPitch(m,now){
- if(!leadSegment){leadSegment={pitch:m,start:now,last:now};leadCandidate=null;return}
- if(Math.abs(m-leadSegment.pitch)<.58){leadSegment.last=now;leadCandidate=null;return}
+ if(!leadSegment){const base=Math.round(m);leadSegment={pitch:base,start:now,last:now,bends:[{time:now,cents:(m-base)*100}]};leadCandidate=null;return}
+ const cents=(m-leadSegment.pitch)*100;
+ if(!leadSegment.bends.length||now-leadSegment.bends[leadSegment.bends.length-1].time>=.025){const last=leadSegment.bends[leadSegment.bends.length-1];if(!last||Math.abs(cents-last.cents)>=3)leadSegment.bends.push({time:now,cents})}
+ leadSegment.last=now;
  const target=Math.round(m);
+ if(Math.abs(m-leadSegment.pitch)<.62){leadCandidate=null;return}
  if(!leadCandidate||leadCandidate.pitch!==target)leadCandidate={pitch:target,start:now,since:now};
- if(now-leadCandidate.since>=.045){
-  const transition=leadCandidate.start;
-  finishLeadNote(transition);
-  leadSegment={pitch:target,start:transition,last:now};
-  leadCandidate=null;
- }
+ if(now-leadCandidate.since>=.035){const transition=leadCandidate.start;finishLeadNote(transition);leadSegment={pitch:target,start:transition,last:now,bends:[{time:transition,cents:0}]};leadCandidate=null}
 }
 function loop(){
  if(!recording)return;
@@ -299,7 +297,7 @@ function schedulePlaybackCycle(player,key,spec,cycleStart,cycleSeconds,generatio
  const spb=60/(+$('tempo').value);
  notes.filter(n=>n.start>=playbackStartBeat-.001).forEach(n=>{
   const pitches=n.pitches||chordPitches(n.pitch),at=cycleStart+(n.start-playbackStartBeat)*spb,duration=Math.max(.12,n.duration*spb);
-  pitches.forEach(pitch=>player.play(pitch,at,{duration,gain:key==='drum'?0.8:1.0,attack:.006,release:.06}));
+  pitches.forEach(pitch=>{const voice=player.play(pitch,at,{duration,gain:key==='drum'?0.8:1.0,attack:.006,release:.06});if(n.lead&&voice&&voice.playbackRate&&n.bends&&n.bends.length){const rate=voice.playbackRate;rate.setValueAtTime(1,at);n.bends.forEach(point=>{const t=at+point.t*spb;if(t<at+duration)rate.linearRampToValueAtTime(Math.pow(2,point.cents/1200),t)})}});
  });
  $('status').textContent='Looping from beat '+playbackStartBeat.toFixed(1)+' · '+spec.label+' · press Stop to end';
  const nextStart=cycleStart+cycleSeconds;
@@ -326,7 +324,7 @@ async function play(){
  finally{$('play').disabled=false}
 }
 function vlq(v){let b=[v&127];while((v>>=7)){b.unshift((v&127)|128)}return b}
-function exportMidi(){const ev=[];notes.forEach(n=>{const st=Math.round(n.start*480),en=Math.round((n.start+n.duration)*480);(n.pitches||chordPitches(n.pitch)).forEach(pitch=>ev.push({t:st,b:[0x90,pitch,100]},{t:en,b:[0x80,pitch,0]}))});ev.sort((a,b)=>a.t-b.t||(a.b[0]-b.b[0]));let track=[],prev=0;ev.forEach(e=>{track.push(...vlq(e.t-prev),...e.b);prev=e.t});const micros=Math.round(60000000/(+$('tempo').value));track.push(0,255,81,3,(micros>>16)&255,(micros>>8)&255,micros&255,0,255,47,0);const be=(n)=>[(n>>>24)&255,(n>>>16)&255,(n>>>8)&255,n&255];const bytes=[...Array.from('MThd').map(c=>c.charCodeAt(0)),0,0,0,6,0,0,0,1,1,224,...Array.from('MTrk').map(c=>c.charCodeAt(0)),...be(track.length),...track];const blob=new Blob([new Uint8Array(bytes)],{type:'audio/midi'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='MKM-melody.mid';a.click();URL.revokeObjectURL(a.href)}
+function exportMidi(){const ev=[];notes.forEach(n=>{const st=Math.round(n.start*480),en=Math.round((n.start+n.duration)*480);(n.pitches||chordPitches(n.pitch)).forEach(pitch=>{ev.push({t:st,b:[0x90,pitch,100]},{t:en,b:[0x80,pitch,0]});if(n.lead&&n.bends){n.bends.forEach(p=>{const value=Math.max(0,Math.min(16383,Math.round(8192+p.cents/200*8191)));ev.push({t:st+Math.round(p.t*480),b:[0xE0,value&127,(value>>7)&127]})});ev.push({t:en,b:[0xE0,0,64]})}})});ev.sort((a,b)=>a.t-b.t||(a.b[0]-b.b[0]));let track=[],prev=0;ev.forEach(e=>{track.push(...vlq(e.t-prev),...e.b);prev=e.t});const micros=Math.round(60000000/(+$('tempo').value));track.push(0,255,81,3,(micros>>16)&255,(micros>>8)&255,micros&255,0,255,47,0);const be=(n)=>[(n>>>24)&255,(n>>>16)&255,(n>>>8)&255,n&255];const bytes=[...Array.from('MThd').map(c=>c.charCodeAt(0)),0,0,0,6,0,0,0,1,1,224,...Array.from('MTrk').map(c=>c.charCodeAt(0)),...be(track.length),...track];const blob=new Blob([new Uint8Array(bytes)],{type:'audio/midi'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='MKM-melody.mid';a.click();URL.revokeObjectURL(a.href)}
 function updateChordAvailability(){
  const isDrum=$('instrument').value==='drum';
  ['chordMode','chordType'].forEach(id=>{
