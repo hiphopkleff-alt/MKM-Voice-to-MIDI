@@ -70,7 +70,7 @@ let audioCtx=null,stream=null,source=null,analyser=null,raf=0,recording=false,no
 let clickEnabled=false,clickTimer=null,nextClickTime=0,clickBeat=0,transportFrame=0,transportStart=0,transportRunning=false,playTimer=null,playGeneration=0,playbackStartBeat=0,cursorBeat=0,draggingPlayhead=false;
 const A4=440;
 function noteName(m){return ['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'][((m%12)+12)%12]+(Math.floor(m/12)-1)}
-function freqToMidi(f){return Math.round(69+12*Math.log2(f/A4))}
+function freqToMidi(f){return 69+12*Math.log2(f/A4)}
 function detect(buf,sr){
  let rms=0;for(let i=0;i<buf.length;i++)rms+=buf[i]*buf[i];rms=Math.sqrt(rms/buf.length);
  if(rms<.010)return {m:-1,rms,confidence:0};
@@ -152,7 +152,7 @@ async function start(){
  try{
   audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();await audioCtx.resume();
   stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
-  source=audioCtx.createMediaStreamSource(stream);analyser=audioCtx.createAnalyser();analyser.fftSize=4096;source.connect(analyser);
+  source=audioCtx.createMediaStreamSource(stream);analyser=audioCtx.createAnalyser();analyser.fftSize=2048;source.connect(analyser);
   const generation=++countInGeneration,spb=60/(+$('tempo').value),countInStart=audioCtx.currentTime+.08;
   if(clickTimer){clearInterval(clickTimer);clickTimer=null}
   $('record').textContent='● Cancel count-in';$('status').textContent='Count-in: 4 beats · get ready…';
@@ -187,19 +187,20 @@ function finishHumSegment(endTime){
 function finishLeadNote(endTime){
  if(!leadSegment)return;
  const seg=leadSegment;leadSegment=null;
- const bpm=+$('tempo').value;
- current={pitch:seg.pitch,pitches:[seg.pitch],start:Math.max(0,(seg.start-started)*bpm/60),duration:0,velocity:100};
- finishNote(Math.max(0,(endTime-started)*bpm/60));
+ const bpm=+$('tempo').value,rawStart=Math.max(0,(seg.start-started)*bpm/60),rawEnd=Math.max(rawStart+.06,(endTime-started)*bpm/60);
+ // Lead phrases keep their performed timing; do not quantize or force notes onto a grid.
+ notes.push({pitch:Math.round(seg.pitch),pitches:[Math.round(seg.pitch)],start:rawStart,duration:rawEnd-rawStart,velocity:100,lead:true});
+ notes.sort((a,b)=>a.start-b.start);draw();
 }
 function processLeadPitch(m,now){
  if(!leadSegment){leadSegment={pitch:m,start:now,last:now};leadCandidate=null;return}
- if(m===leadSegment.pitch){leadSegment.last=now;leadCandidate=null;return}
- if(!leadCandidate||leadCandidate.pitch!==m)leadCandidate={pitch:m,start:now,count:1};
- else leadCandidate.count++;
- if(leadCandidate.count>=3){
+ if(Math.abs(m-leadSegment.pitch)<.58){leadSegment.last=now;leadCandidate=null;return}
+ const target=Math.round(m);
+ if(!leadCandidate||leadCandidate.pitch!==target)leadCandidate={pitch:target,start:now,since:now};
+ if(now-leadCandidate.since>=.045){
   const transition=leadCandidate.start;
   finishLeadNote(transition);
-  leadSegment={pitch:m,start:transition,last:now};
+  leadSegment={pitch:target,start:transition,last:now};
   leadCandidate=null;
  }
 }
@@ -208,15 +209,16 @@ function loop(){
  const data=new Float32Array(analyser.fftSize);analyser.getFloatTimeDomainData(data);
  const d=detect(data,audioCtx.sampleRate),now=audioCtx.currentTime;
  $('meter').style.width=Math.min(100,d.rms*450)+'%';
- const isVoiced=d.m>=0&&d.confidence>=.78&&d.rms>=.010;
+ const isLead=$('chordMode').value==='1';
+ const isVoiced=d.m>=0&&d.confidence>=(isLead?.68:.78)&&d.rms>=(isLead?.006:.010);
  if($('chordMode').value==='1'){
   if(isVoiced){
-   leadSilenceSince=0;processLeadPitch(d.m,now);$('pitch').textContent=noteName(d.m);
+   leadSilenceSince=0;processLeadPitch(d.m,now);$('pitch').textContent=noteName(Math.round(d.m));
   }else{
    $('pitch').textContent='—';
    if(leadSegment){
     if(!leadSilenceSince)leadSilenceSince=now;
-    if(now-leadSilenceSince>=.18){finishLeadNote(leadSegment.last);leadSilenceSince=0;leadCandidate=null}
+    if(now-leadSilenceSince>=.10){finishLeadNote(leadSegment.last);leadSilenceSince=0;leadCandidate=null}
    }
   }
  }else if(isVoiced){
@@ -234,7 +236,7 @@ function loop(){
  }
  raf=requestAnimationFrame(loop)
 }
-function stop(){countInGeneration++;if(countInTimer){clearTimeout(countInTimer);countInTimer=null}if(recording){recording=false;cancelAnimationFrame(raf);if(humSegment)finishHumSegment(humSegment.lastVoiced);if(leadSegment)finishLeadNote(leadSegment.last);snapAllNotes();leadSegment=null;leadCandidate=null;leadSilenceSince=0;silenceSince=0;lastPitch=-1;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;source=null;analyser=null;stopTransport();cursorBeat=0;playbackStartBeat=0;draw()}else{if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;source=null;analyser=null} $('record').textContent='● Record';$('status').textContent='Recording stopped';$('pitch').textContent='—';$('meter').style.width='0%'}
+function stop(){countInGeneration++;if(countInTimer){clearTimeout(countInTimer);countInTimer=null}if(recording){recording=false;cancelAnimationFrame(raf);if(humSegment)finishHumSegment(humSegment.lastVoiced);if(leadSegment)finishLeadNote(leadSegment.last);if($('chordMode').value!=='1')snapAllNotes();leadSegment=null;leadCandidate=null;leadSilenceSince=0;silenceSince=0;lastPitch=-1;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;source=null;analyser=null;stopTransport();cursorBeat=0;playbackStartBeat=0;draw()}else{if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;source=null;analyser=null} $('record').textContent='● Record';$('status').textContent='Recording stopped';$('pitch').textContent='—';$('meter').style.width='0%'}
 const gmInstruments={
  grand_piano:{name:'acoustic_grand_piano',label:'Grand Piano'},
  electric_piano:{name:'electric_piano_1',label:'Electric Piano'},
