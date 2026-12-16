@@ -73,7 +73,7 @@ function noteName(m){return ['C','C♯','D','D♯','E','F','F♯','G','G♯','A'
 function freqToMidi(f){return 69+12*Math.log2(f/A4)}
 function detect(buf,sr){
  let rms=0;for(let i=0;i<buf.length;i++)rms+=buf[i]*buf[i];rms=Math.sqrt(rms/buf.length);
- if(rms<.010)return {m:-1,rms,confidence:0};
+ if(rms<.006)return {m:-1,rms,confidence:0};
  // YIN difference function: more reliable than selecting the largest raw correlation.
  const minLag=Math.max(2,Math.floor(sr/1000)),maxLag=Math.min(Math.floor(sr/65),Math.floor(buf.length/2));
  const diff=new Float32Array(maxLag+1),cmnd=new Float32Array(maxLag+1);
