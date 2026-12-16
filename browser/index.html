@@ -66,7 +66,7 @@ table{width:100%;border-collapse:collapse;font-size:12px}td,th{text-align:left;p
 <script>
 (()=>{
 const $=id=>document.getElementById(id), canvas=$('roll'),ctx=canvas.getContext('2d');
-let audioCtx=null,stream=null,source=null,analyser=null,raf=0,recording=false,notes=[],current=null,lastPitch=-1,lastChange=0,started=0,playNodes=[];let humSegment=null,silenceSince=0;
+let audioCtx=null,stream=null,source=null,analyser=null,raf=0,recording=false,notes=[],current=null,lastPitch=-1,lastChange=0,started=0,playNodes=[];let humSegment=null,silenceSince=0,leadSegment=null,leadCandidate=null,leadSilenceSince=0;
 let clickEnabled=false,clickTimer=null,nextClickTime=0,clickBeat=0,transportFrame=0,transportStart=0,transportRunning=false,playTimer=null,playGeneration=0,playbackStartBeat=0,cursorBeat=0,draggingPlayhead=false;
 const A4=440;
 function noteName(m){return ['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'][((m%12)+12)%12]+(Math.floor(m/12)-1)}
@@ -160,7 +160,7 @@ async function start(){
   countInTimer=setTimeout(()=>{
    if(generation!==countInGeneration)return;
    countInTimer=null;recording=true;started=countInStart+4*spb;cursorBeat=0;playbackStartBeat=0;startTransportAt(started);
-   lastPitch=-1;lastChange=started;humSegment=null;silenceSince=0;
+   lastPitch=-1;lastChange=started;humSegment=null;leadSegment=null;leadCandidate=null;leadSilenceSince=0;silenceSince=0;
    if(clickEnabled){nextClickTime=started+.01;clickBeat=0;if(clickTimer)clearInterval(clickTimer);clickTimer=setInterval(runClickScheduler,25)}
    $('record').textContent='● Stop';$('status').textContent='Recording · loop starts at 0.0';loop();
   },Math.max(0,(countInStart+4*spb-audioCtx.currentTime)*1000));
@@ -184,39 +184,57 @@ function finishHumSegment(endTime){
  finishNote(Math.max(0,(seg.lastVoiced-started)*bpm/60));
  $('status').textContent='Captured 1 chord · hum again for the next chord';
 }
+function finishLeadNote(endTime){
+ if(!leadSegment)return;
+ const seg=leadSegment;leadSegment=null;
+ const bpm=+$('tempo').value;
+ current={pitch:seg.pitch,pitches:[seg.pitch],start:Math.max(0,(seg.start-started)*bpm/60),duration:0,velocity:100};
+ finishNote(Math.max(0,(endTime-started)*bpm/60));
+}
+function processLeadPitch(m,now){
+ if(!leadSegment){leadSegment={pitch:m,start:now,last:now};leadCandidate=null;return}
+ if(m===leadSegment.pitch){leadSegment.last=now;leadCandidate=null;return}
+ if(!leadCandidate||leadCandidate.pitch!==m)leadCandidate={pitch:m,start:now,count:1};
+ else leadCandidate.count++;
+ if(leadCandidate.count>=3){
+  const transition=leadCandidate.start;
+  finishLeadNote(transition);
+  leadSegment={pitch:m,start:transition,last:now};
+  leadCandidate=null;
+ }
+}
 function loop(){
  if(!recording)return;
  const data=new Float32Array(analyser.fftSize);analyser.getFloatTimeDomainData(data);
  const d=detect(data,audioCtx.sampleRate),now=audioCtx.currentTime;
  $('meter').style.width=Math.min(100,d.rms*450)+'%';
- // Use the actual input level to find the gap between hums. A pitch-tracker
- // miss during a sustained hum must not end that chord.
  const isVoiced=d.m>=0&&d.confidence>=.78&&d.rms>=.010;
- if(isVoiced){
-  silenceSince=0;
-  if(d.m>=0){
-   if(!humSegment)humSegment={start:now,lastVoiced:now,samples:[]};
-   humSegment.lastVoiced=now;
-   humSegment.samples.push(d.m);
-   if(humSegment.samples.length>240)humSegment.samples.shift();
-   $('pitch').textContent=noteName(d.m);
+ if($('chordMode').value==='1'){
+  if(isVoiced){
+   leadSilenceSince=0;processLeadPitch(d.m,now);$('pitch').textContent=noteName(d.m);
   }else{
-   $('pitch').textContent='…';
+   $('pitch').textContent='—';
+   if(leadSegment){
+    if(!leadSilenceSince)leadSilenceSince=now;
+    if(now-leadSilenceSince>=.18){finishLeadNote(leadSegment.last);leadSilenceSince=0;leadCandidate=null}
+   }
   }
+ }else if(isVoiced){
+  silenceSince=0;
+  if(!humSegment)humSegment={start:now,lastVoiced:now,samples:[]};
+  humSegment.lastVoiced=now;humSegment.samples.push(d.m);
+  if(humSegment.samples.length>240)humSegment.samples.shift();
+  $('pitch').textContent=noteName(d.m);
  }else{
   $('pitch').textContent='—';
   if(humSegment){
    if(!silenceSince)silenceSince=now;
-   // 130 ms pause separates repeated hums while tolerating tiny gaps in a held hum.
-   if(now-silenceSince>=.18){
-    finishHumSegment(silenceSince);
-    silenceSince=0;
-   }
+   if(now-silenceSince>=.18){finishHumSegment(silenceSince);silenceSince=0}
   }
  }
  raf=requestAnimationFrame(loop)
 }
-function stop(){countInGeneration++;if(countInTimer){clearTimeout(countInTimer);countInTimer=null}if(recording){recording=false;cancelAnimationFrame(raf);if(humSegment)finishHumSegment(humSegment.lastVoiced);snapAllNotes();silenceSince=0;lastPitch=-1;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;source=null;analyser=null;stopTransport();cursorBeat=0;playbackStartBeat=0;draw()}else{if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;source=null;analyser=null} $('record').textContent='● Record';$('status').textContent='Recording stopped';$('pitch').textContent='—';$('meter').style.width='0%'}
+function stop(){countInGeneration++;if(countInTimer){clearTimeout(countInTimer);countInTimer=null}if(recording){recording=false;cancelAnimationFrame(raf);if(humSegment)finishHumSegment(humSegment.lastVoiced);if(leadSegment)finishLeadNote(leadSegment.last);snapAllNotes();leadSegment=null;leadCandidate=null;leadSilenceSince=0;silenceSince=0;lastPitch=-1;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;source=null;analyser=null;stopTransport();cursorBeat=0;playbackStartBeat=0;draw()}else{if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;source=null;analyser=null} $('record').textContent='● Record';$('status').textContent='Recording stopped';$('pitch').textContent='—';$('meter').style.width='0%'}
 const gmInstruments={
  grand_piano:{name:'acoustic_grand_piano',label:'Grand Piano'},
  electric_piano:{name:'electric_piano_1',label:'Electric Piano'},
