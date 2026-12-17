@@ -66,7 +66,7 @@ table{width:100%;border-collapse:collapse;font-size:12px}td,th{text-align:left;p
 <script>
 (()=>{
 const $=id=>document.getElementById(id), canvas=$('roll'),ctx=canvas.getContext('2d');
-let audioCtx=null,stream=null,source=null,analyser=null,raf=0,recording=false,notes=[],current=null,lastPitch=-1,lastChange=0,started=0,playNodes=[];let humSegment=null,silenceSince=0,leadSegment=null,leadCandidate=null,leadSilenceSince=0;
+let audioCtx=null,stream=null,source=null,analyser=null,raf=0,recording=false,notes=[],current=null,lastPitch=-1,lastChange=0,started=0,playNodes=[];let humSegment=null,silenceSince=0,leadSegment=null,leadCandidate=null,leadSilenceSince=0,leadPitchHistory=[],leadSmoothedPitch=null;
 let clickEnabled=false,clickTimer=null,nextClickTime=0,clickBeat=0,transportFrame=0,transportStart=0,transportRunning=false,playTimer=null,playGeneration=0,playbackStartBeat=0,cursorBeat=0,draggingPlayhead=false;
 const A4=440;
 function noteName(m){return ['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'][((m%12)+12)%12]+(Math.floor(m/12)-1)}
@@ -160,7 +160,7 @@ async function start(){
   countInTimer=setTimeout(()=>{
    if(generation!==countInGeneration)return;
    countInTimer=null;recording=true;started=countInStart+4*spb;cursorBeat=0;playbackStartBeat=0;startTransportAt(started);
-   lastPitch=-1;lastChange=started;humSegment=null;leadSegment=null;leadCandidate=null;leadSilenceSince=0;silenceSince=0;
+   lastPitch=-1;lastChange=started;humSegment=null;leadSegment=null;leadCandidate=null;leadSilenceSince=0;leadPitchHistory=[];leadSmoothedPitch=null;silenceSince=0;
    if(clickEnabled){nextClickTime=started+.01;clickBeat=0;if(clickTimer)clearInterval(clickTimer);clickTimer=setInterval(runClickScheduler,25)}
    $('record').textContent='● Stop';$('status').textContent='Recording · loop starts at 0.0';loop();
   },Math.max(0,(countInStart+4*spb-audioCtx.currentTime)*1000));
@@ -192,15 +192,41 @@ function finishLeadNote(endTime){
  notes.push({pitch:Math.round(seg.pitch),pitches:[Math.round(seg.pitch)],start:rawStart,duration:rawEnd-rawStart,velocity:100,lead:true,bends:(seg.bends||[]).map(p=>({t:Math.max(0,(p.time-seg.start)*bpm/60),cents:Math.max(-200,Math.min(200,p.cents))}))});
  notes.sort((a,b)=>a.start-b.start);draw();
 }
-function processLeadPitch(m,now){
+function smoothLeadPitch(m){
+ // A short median rejects isolated octave/harmonic jumps; a gentle one-pole
+ // smoother removes jitter without flattening intentional fast runs or vibrato.
+ leadPitchHistory.push(m);if(leadPitchHistory.length>5)leadPitchHistory.shift();
+ const sorted=leadPitchHistory.slice().sort((a,b)=>a-b),median=sorted[Math.floor(sorted.length/2)];
+ if(leadSmoothedPitch===null){leadSmoothedPitch=median;return median}
+ if(Math.abs(median-leadSmoothedPitch)>7&&leadPitchHistory.length<3)return leadSmoothedPitch;
+ leadSmoothedPitch+=.42*(median-leadSmoothedPitch);
+ return leadSmoothedPitch;
+}
+function processLeadPitch(raw,now){
+ const m=smoothLeadPitch(raw);
  if(!leadSegment){const base=Math.round(m);leadSegment={pitch:base,start:now,last:now,bends:[{time:now,cents:(m-base)*100}]};leadCandidate=null;return}
  const cents=(m-leadSegment.pitch)*100;
- if(!leadSegment.bends.length||now-leadSegment.bends[leadSegment.bends.length-1].time>=.025){const last=leadSegment.bends[leadSegment.bends.length-1];if(!last||Math.abs(cents-last.cents)>=3)leadSegment.bends.push({time:now,cents})}
+ if(!leadSegment.bends.length||now-leadSegment.bends[leadSegment.bends.length-1].time>=.02){
+  const last=leadSegment.bends[leadSegment.bends.length-1];
+  if(!last||Math.abs(cents-last.cents)>=2)leadSegment.bends.push({time:now,cents})
+ }
  leadSegment.last=now;
  const target=Math.round(m);
- if(Math.abs(m-leadSegment.pitch)<.62){leadCandidate=null;return}
+ // Keep small pitch motion as a continuous bend. Change MIDI note only after
+ // the new pitch has remained stable long enough to be musically intentional.
+ if(Math.abs(m-leadSegment.pitch)<.68){leadCandidate=null;return}
  if(!leadCandidate||leadCandidate.pitch!==target)leadCandidate={pitch:target,start:now,since:now};
- if(now-leadCandidate.since>=.035){const transition=leadCandidate.start;finishLeadNote(transition);leadSegment={pitch:target,start:transition,last:now,bends:[{time:transition,cents:0}]};leadCandidate=null}
+ if(now-leadCandidate.since>=.055){
+  const transition=leadCandidate.start,old=leadSegment;
+  const glideEnd=transition+.055;
+  const glideCents=Math.max(-200,Math.min(200,(target-old.pitch)*100));
+  old.bends.push({time:glideEnd,cents:glideCents});
+  finishLeadNote(glideEnd);
+  // A tiny overlap softens the sample attack and makes adjacent notes connect.
+  const nextStart=transition+.025;
+  leadSegment={pitch:target,start:nextStart,last:now,bends:[{time:nextStart,cents:0}]};
+  leadCandidate=null;
+ }
 }
 function loop(){
  if(!recording)return;
@@ -216,7 +242,7 @@ function loop(){
    $('pitch').textContent='—';
    if(leadSegment){
     if(!leadSilenceSince)leadSilenceSince=now;
-    if(now-leadSilenceSince>=.10){finishLeadNote(leadSegment.last);leadSilenceSince=0;leadCandidate=null}
+    if(now-leadSilenceSince>=.13){finishLeadNote(leadSegment.last);leadSilenceSince=0;leadCandidate=null;leadPitchHistory=[];leadSmoothedPitch=null}
    }
   }
  }else if(isVoiced){
