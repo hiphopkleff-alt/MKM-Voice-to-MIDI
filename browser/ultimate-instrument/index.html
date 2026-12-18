@@ -8,7 +8,7 @@
 <style>
 :root{--bg:#10121b;--panel:#191d2a;--panel2:#202638;--line:#30384d;--gold:#e5a94c;--gold2:#ffd18a;--text:#f5f2ec;--muted:#9da7ba;--green:#8ed6b0}
 *{box-sizing:border-box}body{margin:0;background:linear-gradient(135deg,#10121b,#151a28 60%,#10121b);color:var(--text);font:14px/1.45 Inter,Segoe UI,Arial,sans-serif;min-height:100vh}
-body:before{content:"";position:fixed;inset:0;background:url("https://raw.githubusercontent.com/hiphopkleff-alt/MKM-Voice-to-MIDI/main/MKM_VoiceToMIDI_V18/logo.jpg") center 48%/min(68vw,650px) auto no-repeat;opacity:.075;filter:saturate(.85);pointer-events:none;z-index:-1}
+body:before{content:"";position:fixed;inset:0;background-image:url("https://raw.githubusercontent.com/hiphopkleff-alt/MKM-Voice-to-MIDI/main/MKM_VoiceToMIDI_V18/logo.jpg");background-position:center 52%;background-size:min(66vw,650px) auto;background-repeat:no-repeat;opacity:.16;filter:saturate(.9);pointer-events:none;z-index:0}body>*{position:relative;z-index:1}
 header{height:76px;display:flex;align-items:center;gap:14px;padding:10px 22px;border-bottom:1px solid #ffffff18;background:#111521e8;position:sticky;top:0;z-index:5;backdrop-filter:blur(14px)}
 .logo{width:52px;height:52px;object-fit:cover;border-radius:12px;border:1px solid #d7a14d80;box-shadow:0 0 20px #d7a14d20}
 .brand{font-size:18px;font-weight:750;letter-spacing:.04em}.brand small{display:block;color:var(--muted);font-size:10px;letter-spacing:.18em;font-weight:600;margin-top:2px}
@@ -27,7 +27,7 @@ header{height:76px;display:flex;align-items:center;gap:14px;padding:10px 22px;bo
 footer{text-align:center;color:#778196;font-size:11px;padding:22px}
 button{font:inherit}
 @media(max-width:760px){header{height:66px;padding:8px 13px}.logo{width:44px;height:44px}.brand{font-size:15px}.header-right{display:none}.wrap{padding:14px}.intro{align-items:start;flex-direction:column}.intro h1{font-size:22px}.layout{grid-template-columns:1fr}.tree{max-height:350px}.content{min-height:400px}.cards{grid-template-columns:repeat(2,minmax(0,1fr));padding:4px 12px 16px}.welcome{padding:22px 15px 15px}}
-</style></head>
+ .kit{margin:5px 16px 14px;padding:15px;background:#202638;border:1px solid #80643a;border-radius:10px}.kit h3{margin:0 0 6px;color:#ffdb9e}.kit p{color:#a3aec1;font-size:12px;margin:5px 0 9px}.kit a{display:inline-block;margin:4px 8px 3px 0;padding:7px 10px;border-radius:7px;background:#49391f;color:#ffdda8;text-decoration:none;border:1px solid #886738;font-size:11px}.kit a:hover{background:#634b28}\n</style></head>
 <body>
 <header><img class="logo" src="https://raw.githubusercontent.com/hiphopkleff-alt/MKM-Voice-to-MIDI/main/MKM_VoiceToMIDI_V18/logo.jpg" alt="MKM logo"><div class="brand">MKM ULTIMATE INSTRUMENT<small>MR KLEFF MUSIK STUDIO</small></div><div class="header-right">INSTRUMENT LIBRARY · STRUCTURE PREVIEW</div></header>
 <div class="wrap">
@@ -36,7 +36,7 @@ button{font:inherit}
 <div class="layout">
 <section class="panel"><div class="panel-head">LIBRARY FOLDERS <span id="folderCount">0 sections</span></div><div id="tree" class="tree"></div></section>
 <section class="panel content"><div id="crumb" class="crumb">MKM ULTIMATE INSTRUMENT</div><div id="main"><div class="welcome"><h2>Welcome to MKM Ultimate Instrument</h2><p>Select any category on the left to open its subfolders. Open each folder segment by segment until you reach the individual sound slots. The folders are organised now; playable samples will be added in a later development stage.</p></div><div id="homeCards" class="cards"></div><div class="status"><span><b>●</b> Folder browser active</span><span>Playable samples: not installed yet</span><span>MIDI instrument engine: next development stage</span></div></div></section>
-</div><footer>MKM ULTIMATE INSTRUMENT · Original MKM interface · Folder structure preview</footer>
+</div><section class="kit"><h3>DRUM STARTER SOURCES · CC0 / PUBLIC DOMAIN</h3><p>First legally reusable drum sources selected for the library. These links are source packs, not yet bundled WAV files. We will retain the original licence files and author credits with every imported kit.</p><a target="_blank" rel="noopener" href="https://audizer.com/free-drum-kits/virtuosity-percussion/">Virtuosity Percussion · 53 WAVs · CC0</a><a target="_blank" rel="noopener" href="https://audizer.com/free-drum-kits/unruly-snares/">Unruly Acoustic Drum Kit · CC0</a><a target="_blank" rel="noopener" href="https://sample.cloud/samples/drums">Sample.Cloud drum catalogue · select CC0 filter</a><p>Virtuosity includes congas, bongos, agogo, cowbell, tambourine, shakers and more. Unruly is a multi-layer acoustic drum kit. We will only import samples whose licence permits redistribution inside an instrument plugin.</p></section><footer>MKM ULTIMATE INSTRUMENT · Original MKM interface · Drum sample sourcing stage</footer>
 </div>
 <script>
 const leaf=(...x)=>Object.fromEntries(x.map(n=>[n,{}]));
