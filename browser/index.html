@@ -26,11 +26,11 @@ table{width:100%;border-collapse:collapse;font-size:12px}td,th{text-align:left;p
  <div class="controls"><span class="status" id="status">Microphone not started</span></div>
  <div class="transport-settings" aria-label="Instrument and chord settings">
   <label>Instrument<select id="instrument"><option value="grand_piano">Grand Piano</option><option value="electric_piano">Electric Piano</option><option value="organ">Organ</option><option value="synth_lead">Synth Lead</option><option value="guitar">Guitar</option><option value="bass">Bass</option><option value="drum">Drum Kit</option></select></label>
-  <label>Play mode<select id="chordMode"><option value="1">Single note</option><option value="3" selected>Chord</option></select></label>
-  <label>Chord quality<select id="chordType"><option value="major">Major</option><option value="minor">Minor</option><option value="sus2">Suspended 2</option><option value="sus4">Suspended 4</option><option value="diminished">Diminished</option><option value="augmented">Augmented</option></select></label>
+  <label>Play mode<select id="chordMode"><option value="1" selected>Single note</option><option value="3">Chord</option></select></label>
+  <label>Note expression<select id="noteExpression"><option value="none" selected>None</option><option value="vibrato">Vibrato (manual)</option><option value="bend">Pitch bend (manual)</option></select></label>
   <label class="tempo-control">Tempo <span id="tempoLabel">120 BPM</span><input id="tempo" type="range" min="60" max="180" value="120"></label>
   <label>Loop start<select id="loopSize"><option value="2">½ bar</option><option value="4" selected>1 bar</option></select></label>
-  <span id="instrumentHelp" class="notice">Each separate hum creates one chord. Pause briefly between hums to start the next chord.</span>
+  <span id="instrumentHelp" class="notice">Single note is the default. Select Chord when you want each hum to create a major triad. Vibrato and pitch bend are optional playback effects; None leaves notes clean.</span>
  </div>
  <div style="display:flex;align-items:end;gap:22px;margin-top:16px;flex-wrap:wrap">
   <div><div class="notice">DETECTED NOTE</div><div id="pitch">—</div></div>
@@ -42,7 +42,7 @@ table{width:100%;border-collapse:collapse;font-size:12px}td,th{text-align:left;p
 <section class="panel">
  <div class="grid">
   <div><div class="roll-toolbar">
-    <div class="roll-title"><strong>PIANO ROLL</strong><span class="notice">Each hum becomes one chord</span><div class="snap-controls"><label for="snapGrid">Grid</label><select id="snapGrid" aria-label="Snap grid"><option value="main">Main</option><option value="line">Line</option><option value="cell">Cell</option><option value="none">None</option><optgroup label="Steps"><option value="step-1/6">1/6 Step</option><option value="step-1/4">1/4 Step</option><option value="step-1/3">1/3 Step</option><option value="step-1/2">1/2 Step</option><option value="step-1">Step</option></optgroup><optgroup label="Beats"><option value="beat-1/6">1/6 Beat</option><option value="beat-1/4">1/4 Beat</option><option value="beat-1/3">1/3 Beat</option><option value="beat-1/2">1/2 Beat</option><option value="beat-1" selected>Beat</option></optgroup><option value="bar">Bar</option><option value="events">Events</option><option value="markers">Markers</option></select><button class="btn primary" id="snapToggle" type="button" >Snap</button></div></div>
+    <div class="roll-title"><strong>PIANO ROLL</strong><span class="notice">Each hum becomes a note or chord, depending on Play mode</span><div class="snap-controls"><label for="snapGrid">Grid</label><select id="snapGrid" aria-label="Snap grid"><option value="main">Main</option><option value="line">Line</option><option value="cell">Cell</option><option value="none">None</option><optgroup label="Steps"><option value="step-1/6">1/6 Step</option><option value="step-1/4">1/4 Step</option><option value="step-1/3">1/3 Step</option><option value="step-1/2">1/2 Step</option><option value="step-1">Step</option></optgroup><optgroup label="Beats"><option value="beat-1/6">1/6 Beat</option><option value="beat-1/4">1/4 Beat</option><option value="beat-1/3">1/3 Beat</option><option value="beat-1/2">1/2 Beat</option><option value="beat-1" selected>Beat</option></optgroup><option value="bar">Bar</option><option value="events">Events</option><option value="markers">Markers</option></select><button class="btn primary" id="snapToggle" type="button" >Snap</button></div></div>
     <div class="roll-transport" aria-label="Piano roll transport">
      <button class="btn record" id="record">● Record</button>
      <button class="btn play" id="play" disabled>▶ Play</button>
@@ -152,8 +152,7 @@ function draw(){
 }
 function chordPitches(root){
  if($('chordMode').value==='1')return [root];
- const intervals={major:[0,4,7],minor:[0,3,7],sus2:[0,2,7],sus4:[0,5,7],diminished:[0,3,6],augmented:[0,4,8]};
- return intervals[$('chordType').value].map(v=>root+v);
+ return [root,root+4,root+7];
 }
 function getSnapStep(){const value=$('snapGrid')?.value||'beat-1';if(value==='bar')return 4;if(value==='none'||value==='events'||value==='markers')return 0;if(value==='line')return .5;if(value==='cell')return .25;if(value==='main')return 1;const parts=value.split('-');const fraction=parts[1]||'1';const n=Number(fraction.split('/')[0]),d=Number(fraction.split('/')[1]||1);const unit=parts[0]==='step'?.25:1;return unit*n/d}
  function snapBeat(value,mode='nearest'){const grid=$('snapGrid').value;if(grid==='none')return Math.max(0,value);if(grid==='events'){const points=notes.map(n=>n.start);if(!points.length)return Math.max(0,value);return points.reduce((best,p)=>Math.abs(p-value)<Math.abs(best-value)?p:best,points[0])}if(grid==='markers'){const step=4,units=value/step;return Math.max(0,(mode==='up'?Math.ceil(units-1e-7):Math.round(units))*step)}const step=getSnapStep();const units=value/step;return Math.max(0,(mode==='up'?Math.ceil(units-1e-7):Math.round(units))*step)}
@@ -325,7 +324,24 @@ function schedulePlaybackCycle(player,key,spec,cycleStart,cycleSeconds,generatio
  const spb=60/(+$('tempo').value);
  notes.filter(n=>n.start>=playbackStartBeat-.001).forEach(n=>{
   const pitches=n.pitches||chordPitches(n.pitch),at=cycleStart+(n.start-playbackStartBeat)*spb,duration=Math.max(.12,n.duration*spb);
-  pitches.forEach(pitch=>{const voice=player.play(pitch,at,{duration,gain:key==='drum'?0.8:1.0,attack:.006,release:.06});});
+  pitches.forEach(pitch=>{
+   const voice=player.play(pitch,at,{duration,gain:key==='drum'?0.8:1.0,attack:.006,release:.06});
+   // Expression is opt-in. The default None path leaves the sample untouched.
+   const expression=$('noteExpression')?.value;
+   const rate=voice?.source?.playbackRate;
+   if(rate&&expression==='vibrato'){
+    const base=rate.value||1,depth=.012,step=.035;
+    for(let t=at;t<at+duration;t+=step){
+     rate.setValueAtTime(base*(1+depth),t);
+     rate.setValueAtTime(base*(1-depth),t+step/2);
+    }
+    rate.setValueAtTime(base,at+duration);
+   }else if(rate&&expression==='bend'){
+    const base=rate.value||1;
+    rate.setValueAtTime(base*1.035,at);
+    rate.linearRampToValueAtTime(base,at+Math.min(.22,duration*.45));
+   }
+  });
  });
  $('status').textContent='Looping from beat '+playbackStartBeat.toFixed(1)+' · '+spec.label+' · press Stop to end';
  const nextStart=cycleStart+cycleSeconds;
