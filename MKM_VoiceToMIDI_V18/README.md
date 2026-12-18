@@ -4,7 +4,7 @@ MKM has two separate products. The phone browser application in `browser/` is in
 
 ## Windows application: microphone-to-MIDI input bridge
 
-The Windows application is intentionally a small input bridge. It is not a music studio, instrument player, piano roll, or MIDI editor.
+The Windows application is intentionally a small input bridge. It is not a music studio, instrument player, piano roll, or MIDI editor. The existing MKM logo is used as a subtle full-window background watermark and as the application/installer icon.
 
 When MKM opens:
 - It lists the Windows microphone input devices detected by the laptop.
