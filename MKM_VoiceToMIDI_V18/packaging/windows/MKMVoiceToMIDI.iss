@@ -17,6 +17,7 @@ ArchitecturesAllowed=x64
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+SetupIconFile=..\\..\\logo.ico
 PrivilegesRequired=admin
 UninstallDisplayIcon={app}\{#AppExeName}
 
