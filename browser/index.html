@@ -73,28 +73,40 @@ function noteName(m){return ['C','C♯','D','D♯','E','F','F♯','G','G♯','A'
 function freqToMidi(f){return 69+12*Math.log2(f/A4)}
 function detect(buf,sr){
  let rms=0;for(let i=0;i<buf.length;i++)rms+=buf[i]*buf[i];rms=Math.sqrt(rms/buf.length);
- if(rms<.006)return {m:-1,rms,confidence:0};
- // YIN difference function: more reliable than selecting the largest raw correlation.
- const minLag=Math.max(2,Math.floor(sr/1000)),maxLag=Math.min(Math.floor(sr/65),Math.floor(buf.length/2));
- const diff=new Float32Array(maxLag+1),cmnd=new Float32Array(maxLag+1);
+ if(rms<.0035)return {m:-1,rms,confidence:0};
+ // Longer YIN window improves fundamental-frequency resolution, especially
+ // on lower sung notes. Search the full useful vocal range, not just midrange.
+ const minHz=70,maxHz=900;
+ const minLag=Math.max(2,Math.floor(sr/maxHz)),maxLag=Math.min(Math.floor(sr/minHz),Math.floor(buf.length*.72));
+ const diff=new Float64Array(maxLag+1),cmnd=new Float64Array(maxLag+1);
+ const usable=buf.length-maxLag;
  for(let tau=minLag;tau<=maxLag;tau++){
   let sum=0;
-  for(let i=0;i<buf.length-maxLag;i+=2){const d=buf[i]-buf[i+tau];sum+=d*d}
+  for(let i=0;i<usable;i+=2){const d=buf[i]-buf[i+tau];sum+=d*d}
   diff[tau]=sum;
  }
- let running=0;for(let tau=minLag;tau<=maxLag;tau++){running+=diff[tau];cmnd[tau]=running?diff[tau]* (tau-minLag+1)/running:1}
+ let running=0;
+ for(let tau=minLag;tau<=maxLag;tau++){
+  running+=diff[tau];
+  cmnd[tau]=running?diff[tau]*(tau-minLag+1)/running:1;
+ }
+ // Select the first convincing local minimum: this favours the true
+ // fundamental and reduces octave errors from stronger upper harmonics.
  let chosen=-1;
  for(let tau=minLag+1;tau<maxLag;tau++){
-  if(cmnd[tau]<.16&&cmnd[tau]<=cmnd[tau-1]&&cmnd[tau]<=cmnd[tau+1]){
-   while(tau+1<maxLag&&cmnd[tau+1]<cmnd[tau])tau++;
+  if(cmnd[tau]<.13&&cmnd[tau]<=cmnd[tau-1]&&cmnd[tau]<=cmnd[tau+1]){
    chosen=tau;break;
   }
  }
- if(chosen<0){let best=1;for(let tau=minLag;tau<=maxLag;tau++)if(cmnd[tau]<best){best=cmnd[tau];chosen=tau}if(best>.28)return {m:-1,rms,confidence:1-best}}
+ if(chosen<0){
+  let best=1;
+  for(let tau=minLag;tau<=maxLag;tau++)if(cmnd[tau]<best){best=cmnd[tau];chosen=tau}
+  if(best>.30)return {m:-1,rms,confidence:1-best};
+ }
  const a=cmnd[chosen-1]??cmnd[chosen],b=cmnd[chosen],c=cmnd[chosen+1]??b;
- const denom=2*(2*b-a-c),shift=denom?Math.max(-.5,Math.min(.5,(c-a)/denom)):0;
+ const denom=a-2*b+c,shift=Math.abs(denom)>1e-9?Math.max(-.5,Math.min(.5,.5*(a-c)/denom)):0;
  const hz=sr/(chosen+shift),confidence=1-b;
- if(hz<65||hz>1000||confidence<.68)return {m:-1,rms,confidence};
+ if(hz<minHz||hz>maxHz||confidence<.58)return {m:-1,rms,confidence};
  return {m:freqToMidi(hz),rms,confidence};
 }
 function draw(){
@@ -152,7 +164,7 @@ async function start(){
  try{
   audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();await audioCtx.resume();
   stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
-  source=audioCtx.createMediaStreamSource(stream);analyser=audioCtx.createAnalyser();analyser.fftSize=2048;source.connect(analyser);
+  source=audioCtx.createMediaStreamSource(stream);analyser=audioCtx.createAnalyser();analyser.fftSize=4096;source.connect(analyser);
   const generation=++countInGeneration,spb=60/(+$('tempo').value),countInStart=audioCtx.currentTime+.08;
   if(clickTimer){clearInterval(clickTimer);clickTimer=null}
   $('record').textContent='● Cancel count-in';$('status').textContent='Count-in: 4 beats · get ready…';
@@ -193,28 +205,25 @@ function finishLeadNote(endTime){
  notes.sort((a,b)=>a.start-b.start);draw();
 }
 function processLeadPitch(m,now){
- // Lead capture is deliberately note-based: no vibrato synthesis, glide, or
- // pitch-bend smoothing. A brief confirmation rejects single-frame detector errors.
+ // Follow every stable semitone the voice actually sings. Keep the raw
+ // chromatic pitch; never force it into an assumed key or scale.
  const target=Math.round(m);
  if(!leadSegment){
   leadSegment={pitch:target,start:now,last:now};
   leadCandidate=null;
   return;
  }
- const distance=Math.abs(m-leadSegment.pitch);
- if(target===leadSegment.pitch||distance<.43){
+ if(target===leadSegment.pitch){
   leadSegment.last=now;
   leadCandidate=null;
   return;
  }
  if(!leadCandidate||leadCandidate.pitch!==target){
   leadCandidate={pitch:target,start:now,since:now,count:1};
- }else{
-  leadCandidate.count++;
- }
- // Two consecutive frames are enough to catch quick Makossa-style runs while
- // avoiding a note change caused by one bad pitch estimate.
- if(leadCandidate.count>=2&&now-leadCandidate.since>=.025){
+ }else leadCandidate.count++;
+ // Short confirmation rejects isolated detector spikes without swallowing
+ // quick ascending and descending vocal runs.
+ if(leadCandidate.count>=2&&now-leadCandidate.since>=.018){
   const transition=leadCandidate.start;
   finishLeadNote(transition);
   leadSegment={pitch:target,start:transition,last:now};
@@ -227,7 +236,7 @@ function loop(){
  const d=detect(data,audioCtx.sampleRate),now=audioCtx.currentTime;
  $('meter').style.width=Math.min(100,d.rms*450)+'%';
  const isLead=$('chordMode').value==='1';
- const isVoiced=d.m>=0&&d.confidence>=(isLead?.64:.78)&&d.rms>=(isLead?.006:.010);
+ const isVoiced=d.m>=0&&d.confidence>=(isLead?.58:.72)&&d.rms>=(isLead?.0035:.008);
  if($('chordMode').value==='1'){
   if(isVoiced){
    leadSilenceSince=0;processLeadPitch(d.m,now);$('pitch').textContent=noteName(Math.round(d.m));
@@ -235,7 +244,7 @@ function loop(){
    $('pitch').textContent='—';
    if(leadSegment){
     if(!leadSilenceSince)leadSilenceSince=now;
-    if(now-leadSilenceSince>=.10){finishLeadNote(leadSegment.last);leadSilenceSince=0;leadCandidate=null;}
+    if(now-leadSilenceSince>=.075){finishLeadNote(leadSegment.last);leadSilenceSince=0;leadCandidate=null;}
    }
   }
  }else if(isVoiced){
