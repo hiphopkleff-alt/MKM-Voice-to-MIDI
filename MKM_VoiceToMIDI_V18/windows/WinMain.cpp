@@ -144,6 +144,7 @@ namespace
     bool openMidiOutput(UINT deviceId)
     {
         if (g_midiOut && g_midiOutDevice == deviceId) return true;
+        stopLiveMidiNote();
         closeMidi();
         HMIDIOUT output = nullptr;
         if (midiOutOpen(&output, deviceId, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR)
