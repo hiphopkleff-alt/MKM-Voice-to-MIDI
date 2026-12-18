@@ -98,11 +98,24 @@ bool openSelectedMidiOutput() {
     return true;
 }
 
+bool isVirtualMidiDeviceName(const wchar_t* name) {
+    if (!name) return false;
+    std::wstring value(name);
+    std::transform(value.begin(), value.end(), value.begin(),
+        [](wchar_t ch) { return static_cast<wchar_t>(towlower(ch)); });
+    return value.find(L"mkm voice-to-midi") != std::wstring::npos ||
+           value.find(L"loopmidi") != std::wstring::npos ||
+           value.find(L"springbeats") != std::wstring::npos ||
+           value.find(L"sbvmidi") != std::wstring::npos ||
+           value.find(L"loopbe") != std::wstring::npos;
+}
+
 void populateMidiDevices() {
     if (!g_midiCombo) return;
     SendMessageW(g_midiCombo, CB_RESETCONTENT, 0, 0);
     const UINT count = midiOutGetNumDevs();
-    int preferred = -1;
+    int preferredMkm = -1;
+    int preferredVirtual = -1;
     for (UINT id = 0; id < count; ++id) {
         MIDIOUTCAPSW caps{};
         if (midiOutGetDevCapsW(id, &caps, sizeof(caps)) != MMSYSERR_NOERROR) continue;
@@ -110,9 +123,14 @@ void populateMidiDevices() {
                                     reinterpret_cast<LPARAM>(caps.szPname));
         if (item < 0) continue;
         SendMessageW(g_midiCombo, CB_SETITEMDATA, static_cast<WPARAM>(item), id);
-        if (wcsstr(caps.szPname, L"MKM Voice-to-MIDI")) preferred = static_cast<int>(item);
+        if (wcsstr(caps.szPname, L"MKM Voice-to-MIDI"))
+            preferredMkm = static_cast<int>(item);
+        else if (preferredVirtual < 0 && isVirtualMidiDeviceName(caps.szPname))
+            preferredVirtual = static_cast<int>(item);
     }
-    if (preferred < 0 && count > 0) preferred = 0;
+
+    // Never silently route voice notes to a physical synth or sound-card MIDI port.
+    const int preferred = preferredMkm >= 0 ? preferredMkm : preferredVirtual;
     if (preferred >= 0) {
         SendMessageW(g_midiCombo, CB_SETCURSEL, preferred, 0);
         g_selectedMidiOutput = static_cast<UINT>(SendMessageW(
@@ -120,9 +138,11 @@ void populateMidiDevices() {
         g_hasSelectedMidiOutput = true;
         openSelectedMidiOutput();
     } else {
+        SendMessageW(g_midiCombo, CB_SETCURSEL, static_cast<WPARAM>(-1), 0);
         g_hasSelectedMidiOutput = false;
         closeMidiBridge();
-        setStatus(g_midiStatus, L"MIDI output: no devices found — install/create a virtual MIDI port");
+        setStatus(g_midiStatus,
+            L"MIDI output: no virtual cable found — install loopMIDI or Springbeats SBVMIDI");
     }
 }
 
@@ -330,7 +350,7 @@ LRESULT CALLBACK windowProcedure(HWND window, UINT message, WPARAM wParam, LPARA
                       478, 138, 112, 28, window, reinterpret_cast<HMENU>(ID_REFRESH_INPUTS), nullptr, nullptr);
         g_micStatus = CreateWindowW(L"STATIC", L"Microphone: starting...",
             WS_CHILD | WS_VISIBLE, 36, 178, 560, 24, window, nullptr, nullptr, nullptr);
-        CreateWindowW(L"STATIC", L"MIDI OUTPUT DEVICE", WS_CHILD | WS_VISIBLE,
+        CreateWindowW(L"STATIC", L"VIRTUAL MIDI OUTPUT TO DAW", WS_CHILD | WS_VISIBLE,
                       36, 218, 260, 22, window, nullptr, nullptr, nullptr);
         g_midiCombo = CreateWindowW(WC_COMBOBOXW, L"",
             WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST | WS_VSCROLL,

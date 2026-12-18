@@ -14,16 +14,19 @@ The DAW does not load MKM as an instrument plug-in in this version. Instead, it 
 
 ### Virtual MIDI port setup
 
-The current Windows build uses a third-party virtual MIDI driver. It does not install a kernel MIDI driver of its own.
+Windows 10 does not provide a general-purpose WinMM virtual MIDI port that this standalone app can create by itself. MKM therefore connects to an installed virtual MIDI cable driver. This update detects and prefers virtual MIDI endpoints rather than accidentally choosing a physical MIDI output.
 
-1. Install and open loopMIDI (official site: https://www.tobias-erichsen.de/software/loopmidi.html).
-2. Create a virtual port named exactly **MKM Voice-to-MIDI** and leave loopMIDI running.
-3. Open MKM Voice-to-MIDI. Choose the microphone in **Microphone Input Device**. Microphone capture starts automatically.
-4. MKM searches for the virtual MIDI output named **MKM Voice-to-MIDI**. Its status should say **CONNECTED**.
-5. In your DAW, open MIDI/device settings and enable the corresponding **MKM Voice-to-MIDI** input.
-6. Select or arm an instrument/MIDI track to receive that input, then sing or hum into the microphone.
+Supported options:
+- **loopMIDI**: install it, create a port named **MKM Voice-to-MIDI**, and leave loopMIDI running. Official download: https://www.tobias-erichsen.de/software/loopmidi.html
+- **Springbeats Virtual MIDI Cable (SBVMIDI)**: install its driver; it creates eight virtual MIDI cable pairs. It is free for personal use, but developers need a separate license to bundle it inside MKM. Official download: https://springbeats.com/sbvmidi/
 
-This routing is host-neutral: once the virtual MIDI port is available, the DAW only needs to support Windows MIDI input. Exact input/track setup differs by DAW.
+1. Install one of the virtual MIDI cable drivers above.
+2. Open MKM Voice-to-MIDI. Choose your microphone. Capture starts automatically.
+3. In **Virtual MIDI Output to DAW**, choose **MKM Voice-to-MIDI** (loopMIDI) or one of the Springbeats virtual MIDI outputs. MKM will auto-select a recognised virtual endpoint when available.
+4. In FL Studio, open **Options → MIDI Settings → Input**, select the matching virtual MIDI input and enable it.
+5. Select/arm an instrument track and sing or hum. MKM sends MIDI note-on/note-off messages into the DAW.
+
+The virtual MIDI driver is a one-time Windows dependency. MKM does not silently install a third-party kernel driver or redistribute one without the required permission. Once installed, the port behaves like a MIDI keyboard input to the DAW.
 
 ## Plug-in format status
 
@@ -33,7 +36,7 @@ A native VST3 plug-in is a separate development target and is not included in th
 
 - Real-time voice-to-MIDI is monophonic: it follows one sung/hummed note at a time, not simultaneous vocal chords.
 - This is MIDI input, not audio-input assignment.
-- The virtual MIDI driver must be installed and running in the current Windows build.
+- A compatible virtual MIDI cable driver must be installed and running in the current Windows build.
 - The installer does not yet bundle or silently install the third-party virtual MIDI driver.
 
 ## Build and test
