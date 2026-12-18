@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#10121b">
+<title>MKM Ultimate Instrument</title>
+<link rel="icon" type="image/jpeg" href="https://raw.githubusercontent.com/hiphopkleff-alt/MKM-Voice-to-MIDI/main/MKM_VoiceToMIDI_V18/logo.jpg">
+<style>
+:root{--bg:#10121b;--panel:#191d2a;--panel2:#202638;--line:#30384d;--gold:#e5a94c;--gold2:#ffd18a;--text:#f5f2ec;--muted:#9da7ba;--green:#8ed6b0}
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(135deg,#10121b,#151a28 60%,#10121b);color:var(--text);font:14px/1.45 Inter,Segoe UI,Arial,sans-serif;min-height:100vh}
+body:before{content:"";position:fixed;inset:0;background:url("https://raw.githubusercontent.com/hiphopkleff-alt/MKM-Voice-to-MIDI/main/MKM_VoiceToMIDI_V18/logo.jpg") center 48%/min(68vw,650px) auto no-repeat;opacity:.075;filter:saturate(.85);pointer-events:none;z-index:-1}
+header{height:76px;display:flex;align-items:center;gap:14px;padding:10px 22px;border-bottom:1px solid #ffffff18;background:#111521e8;position:sticky;top:0;z-index:5;backdrop-filter:blur(14px)}
+.logo{width:52px;height:52px;object-fit:cover;border-radius:12px;border:1px solid #d7a14d80;box-shadow:0 0 20px #d7a14d20}
+.brand{font-size:18px;font-weight:750;letter-spacing:.04em}.brand small{display:block;color:var(--muted);font-size:10px;letter-spacing:.18em;font-weight:600;margin-top:2px}
+.header-right{margin-left:auto;color:var(--muted);font-size:12px}
+.wrap{max-width:1440px;margin:auto;padding:22px}.intro{display:flex;align-items:end;justify-content:space-between;gap:12px;margin-bottom:18px}.intro h1{font-size:25px;margin:0 0 4px}.intro p{margin:0;color:var(--muted)}
+.badge{border:1px solid #dba74d55;color:var(--gold2);padding:7px 11px;border-radius:30px;font-size:11px;white-space:nowrap}
+.toolbar{display:flex;gap:10px;margin-bottom:16px}.search{flex:1;min-width:0;background:#151b29;border:1px solid var(--line);border-radius:10px;padding:12px 14px;color:white;outline:none}.search:focus{border-color:var(--gold)}
+.layout{display:grid;grid-template-columns:290px minmax(0,1fr);gap:16px}.panel{background:#171c29eF;border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:0 12px 36px #0003}.panel-head{padding:14px 16px;border-bottom:1px solid var(--line);font-weight:700;display:flex;justify-content:space-between;align-items:center}.panel-head span:last-child{font-size:10px;color:var(--muted);font-weight:500}
+.tree{padding:9px;max-height:calc(100vh - 260px);overflow:auto}.tree-row{display:flex;align-items:center;gap:9px;padding:9px 10px;border-radius:8px;color:#dce2ee;cursor:pointer;user-select:none}.tree-row:hover{background:#ffffff0b}.tree-row.active{background:#dba74d20;color:var(--gold2);outline:1px solid #dba74d45}.tree-row .arrow{width:12px;color:var(--muted);font-size:10px}.tree-row .ico{width:18px;text-align:center}.tree-row .label{flex:1}.tree-row .count{font-size:10px;color:#7f8ba1}.children{padding-left:17px;border-left:1px solid #ffffff14;margin-left:17px}
+.content{min-height:560px}.crumb{padding:13px 17px;color:var(--muted);font-size:12px;border-bottom:1px solid var(--line)}.crumb b{color:var(--gold2);font-weight:600}
+.welcome{padding:34px 25px 20px}.welcome h2{font-size:22px;margin:0 0 7px}.welcome p{color:var(--muted);max-width:650px;margin:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px;padding:4px 18px 22px}
+.card{border:1px solid var(--line);background:#202638c9;border-radius:11px;padding:14px;text-align:left;color:var(--text);cursor:pointer;min-height:85px;transition:.15s}.card:hover{border-color:#dba74d99;transform:translateY(-1px);background:#293148}.card .big{font-size:19px;margin-bottom:7px}.card strong{display:block;font-size:13px}.card small{color:var(--muted);font-size:11px}
+.empty{margin:4px 18px 22px;padding:24px;border:1px dashed #65708766;border-radius:12px;color:var(--muted);background:#11172588}.empty strong{display:block;color:#e8d4b3;margin-bottom:5px}
+.status{display:flex;gap:18px;flex-wrap:wrap;padding:13px 18px;border-top:1px solid var(--line);color:var(--muted);font-size:11px}.status b{color:var(--green);font-weight:600}
+footer{text-align:center;color:#778196;font-size:11px;padding:22px}
+button{font:inherit}
+@media(max-width:760px){header{height:66px;padding:8px 13px}.logo{width:44px;height:44px}.brand{font-size:15px}.header-right{display:none}.wrap{padding:14px}.intro{align-items:start;flex-direction:column}.intro h1{font-size:22px}.layout{grid-template-columns:1fr}.tree{max-height:350px}.content{min-height:400px}.cards{grid-template-columns:repeat(2,minmax(0,1fr));padding:4px 12px 16px}.welcome{padding:22px 15px 15px}}
+</style></head>
+<body>
+<header><img class="logo" src="https://raw.githubusercontent.com/hiphopkleff-alt/MKM-Voice-to-MIDI/main/MKM_VoiceToMIDI_V18/logo.jpg" alt="MKM logo"><div class="brand">MKM ULTIMATE INSTRUMENT<small>MR KLEFF MUSIK STUDIO</small></div><div class="header-right">INSTRUMENT LIBRARY · STRUCTURE PREVIEW</div></header>
+<div class="wrap">
+<div class="intro"><div><h1>Instrument Library</h1><p>Browse the complete planned folder structure, one section at a time.</p></div><div class="badge">STRUCTURE PREVIEW · SOUNDS NOT ADDED YET</div></div>
+<div class="toolbar"><input id="search" class="search" placeholder="Search instruments, genres, or folders…"></div>
+<div class="layout">
+<section class="panel"><div class="panel-head">LIBRARY FOLDERS <span id="folderCount">0 sections</span></div><div id="tree" class="tree"></div></section>
+<section class="panel content"><div id="crumb" class="crumb">MKM ULTIMATE INSTRUMENT</div><div id="main"><div class="welcome"><h2>Welcome to MKM Ultimate Instrument</h2><p>Select any category on the left to open its subfolders. Open each folder segment by segment until you reach the individual sound slots. The folders are organised now; playable samples will be added in a later development stage.</p></div><div id="homeCards" class="cards"></div><div class="status"><span><b>●</b> Folder browser active</span><span>Playable samples: not installed yet</span><span>MIDI instrument engine: next development stage</span></div></div></section>
+</div><footer>MKM ULTIMATE INSTRUMENT · Original MKM interface · Folder structure preview</footer>
+</div>
+<script>
+const leaf=(...x)=>Object.fromEntries(x.map(n=>[n,{}]));
+const drumParts=['KICK','SNARE','HI-HAT','CLAPS','PERCUSSION','SHAKERS','TOMS','CYMBALS','FILLS','LOOPS','RIMS & RIMSHOTS','FX & TEXTURES'];
+const genres=['HIP-HOP','AMAPIANO','AFROBEAT','BLUES & R&B','TRAP','GOSPEL','DANCEHALL','AFRO-FUSION','POP','REGGAE','HIGHLIFE','DRILL','EDM','TRADITIONAL AFRICAN','JAZZ','LATIN','HOUSE','SOUL'];
+const drums={};genres.forEach(g=>{let parts=[...drumParts];if(g==='AMAPIANO')parts.splice(3,0,'LOG DRUM');if(g==='TRADITIONAL AFRICAN')parts.push('TALKING DRUM','DJEMBE','Udu & Traditional Drums');drums[g]=leaf(...parts)});
+const piano=leaf('GRAND PIANO','CONCERT PIANO','UPRIGHT PIANO','ELECTRIC PIANO','SOFT PIANO','GOSPEL PIANO','JAZZ PIANO','VINTAGE PIANO','AMBIENT PIANO','CINEMATIC PIANO');
+const strings=leaf('SOLO VIOLIN','CONCERT VIOLIN','CLASSICAL VIOLIN','EMOTIONAL VIOLIN','CINEMATIC VIOLIN','ORCHESTRA VIOLIN','LEGATO VIOLIN','STACCATO VIOLIN','VIOLA','CELLO','DOUBLE BASS','CHINESE ERHU','GAYAGEUM & ASIAN STRINGS','STRING ENSEMBLES');
+const bass=leaf('808 BASS','SUB BASS','SINE BASS','SYNTH BASS','ELECTRIC BASS','FINGER BASS','SLAP BASS','FRETLESS BASS','GUITAR BASS','DEEP BASS','AMAPIANO BASS','UPRIGHT BASS');
+const percussion=leaf('LOG DRUM','CONGAS','BONGOS','TALKING DRUM','DJEMBE','SHAKERS','TAMBOURINES','COWBELLS','AFRICAN PERCUSSION','LATIN PERCUSSION','ELECTRONIC PERCUSSION','Udu & Clay Drums','Shekere & Agogo');
+const choir=leaf('MALE CHOIR','FEMALE CHOIR','MIXED CHOIR','GOSPEL CHOIR','CHURCH CHOIR','CLASSICAL CHOIR','AFRICAN CHOIR','ANGELIC CHOIR','VINTAGE CHOIR','DEEP MALE VOCALS','SOPRANO','ALTO','TENOR','BASS CHOIR','VOCAL PADS & OOH/AH','SOLO HUMAN VOICES');
+const library={
+'DRUMS':drums,'PIANO':piano,'VIOLINS & STRINGS':strings,'BASS':bass,'PERCUSSION':percussion,'CHOIR & HUMAN VOICES':choir,
+'GUITARS':leaf('ACOUSTIC GUITAR','ELECTRIC GUITAR','CLASSICAL GUITAR','NYLON GUITAR','MUTED GUITAR','GUITAR HARMONICS','GUITAR LOOPS'),
+'ORGAN & KEYS':leaf('HAMMOND ORGAN','CHURCH ORGAN','PIPE ORGAN','ELECTRIC ORGAN','CLAVINET','MALLET KEYS','CELESTA','HARPSICHORD'),
+'BRASS':leaf('TRUMPET','TROMBONE','FRENCH HORN','TUBA','BRASS SECTION','SOLO BRASS'),
+'WOODWINDS':leaf('FLUTE','PICCOLO','CLARINET','BASSOON','OBOE','SAXOPHONE','RECORDER','PAN FLUTE'),
+'SYNTHESIZERS':leaf('LEAD SYNTHS','ANALOG SYNTHS','DIGITAL SYNTHS','ARP & SEQUENCES','PLUCK SYNTHS','BASS SYNTHS','POLY SYNTHS'),
+'PADS & ATMOSPHERES':leaf('WARM PADS','DARK PADS','CHOIR PADS','AMBIENT PADS','CINEMATIC PADS','TEXTURES & DRONES'),
+'TRADITIONAL INSTRUMENTS':leaf('WEST AFRICAN','EAST AFRICAN','NORTH AFRICAN','ASIAN','MIDDLE EASTERN','LATIN AMERICAN','CARIBBEAN'),
+'SOUND EFFECTS':leaf('RISERS','IMPACTS','SWEEPS','TRANSITIONS','VINYLS & NOISE','AMBIENCE','MUSICAL FX')
+};
+const icons={'DRUMS':'🥁','PIANO':'🎹','VIOLINS & STRINGS':'🎻','BASS':'🎸','PERCUSSION':'🪘','CHOIR & HUMAN VOICES':'🎙️','GUITARS':'🎸','ORGAN & KEYS':'🎹','BRASS':'🎺','WOODWINDS':'🪈','SYNTHESIZERS':'🎛️','PADS & ATMOSPHERES':'🌌','TRADITIONAL INSTRUMENTS':'🌍','SOUND EFFECTS':'✨'};
+let path=[];
+const keys=o=>Object.keys(o);
+function nodeAt(p){return p.reduce((o,k)=>o&&o[k],library)}
+function drawTree(filter=''){const root=document.getElementById('tree');root.innerHTML='';let total=0;
+function walk(obj,p,host){Object.entries(obj).forEach(([name,child])=>{const full=[...p,name],isOpen=path.length>=full.length&&full.every((v,i)=>path[i]===v),match=(name+' '+full.join(' ')).toLowerCase().includes(filter);if(filter&&!match&&!hasMatch(child,filter))return;total++;const row=document.createElement('div');row.className='tree-row'+(path.join('/')===full.join('/')?' active':'');row.innerHTML='<span class="arrow">'+(Object.keys(child).length?(isOpen?'▾':'▸'):'')+'</span><span class="ico">'+(icons[name]||'📁')+'</span><span class="label"></span><span class="count">'+(Object.keys(child).length||'—')+'</span>';row.querySelector('.label').textContent=name;row.onclick=()=>{path=full;render();};host.appendChild(row);if(isOpen&&Object.keys(child).length){const sub=document.createElement('div');sub.className='children';host.appendChild(sub);walk(child,full,sub)}})}
+walk(library,[],root);document.getElementById('folderCount').textContent=total+' folders shown'}
+function hasMatch(o,f){return Object.entries(o).some(([k,v])=>(k+' '+f).toLowerCase().includes(f)||hasMatch(v,f))}
+function render(){drawTree(document.getElementById('search').value.trim().toLowerCase());const obj=path.length?nodeAt(path):library;document.getElementById('crumb').innerHTML='MKM ULTIMATE INSTRUMENT'+(path.length?' / '+path.map(x=>'<b>'+escapeHtml(x)+'</b>').join(' / '):'');
+const main=document.getElementById('main');main.innerHTML='';const welcome=document.createElement('div');welcome.className='welcome';const title=path.length?path[path.length-1]:'Explore the instrument library';const children=Object.keys(obj||{});welcome.innerHTML='<h2>'+escapeHtml(title)+'</h2><p>'+(children.length?'Open a folder below to view the next level.':'This is the deepest folder level in the current structure. Individual playable sound files will be added here in the sample-library stage.')+'</p>';main.appendChild(welcome);
+if(children.length){const grid=document.createElement('div');grid.className='cards';children.forEach(k=>{const b=document.createElement('button');b.className='card';b.innerHTML='<div class="big">'+(icons[k]||'📁')+'</div><strong>'+escapeHtml(k)+'</strong><small>'+(Object.keys(obj[k]).length?Object.keys(obj[k]).length+' subfolders':'Sound slots to be populated')+'</small>';b.onclick=()=>{path.push(k);render()};grid.appendChild(b)});main.appendChild(grid)}
+else{const empty=document.createElement('div');empty.className='empty';empty.innerHTML='<strong>Folder created · Sound content not added yet</strong>This folder is reserved for individual instrument samples and presets. No dummy audio is being presented as playable content.';main.appendChild(empty)}
+const status=document.createElement('div');status.className='status';status.innerHTML='<span><b>●</b> Folder browser active</span><span>'+children.length+' next-level folders</span><span>Samples will be added in a later stage</span>';main.appendChild(status)}
+function escapeHtml(s){return s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+document.getElementById('search').addEventListener('input',()=>drawTree(document.getElementById('search').value.trim().toLowerCase()));
+const home=document.getElementById('homeCards');Object.keys(library).forEach(k=>{const b=document.createElement('button');b.className='card';b.innerHTML='<div class="big">'+icons[k]+'</div><strong>'+k+'</strong><small>'+Object.keys(library[k]).length+' folders</small>';b.onclick=()=>{path=[k];render()};home.appendChild(b)});
+render();
+</script></body></html>
