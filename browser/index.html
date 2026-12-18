@@ -27,10 +27,9 @@ table{width:100%;border-collapse:collapse;font-size:12px}td,th{text-align:left;p
  <div class="transport-settings" aria-label="Instrument and chord settings">
   <label>Instrument<select id="instrument"><option value="grand_piano">Grand Piano</option><option value="electric_piano">Electric Piano</option><option value="organ">Organ</option><option value="synth_lead">Synth Lead</option><option value="guitar">Guitar</option><option value="bass">Bass</option><option value="drum">Drum Kit</option></select></label>
   <label>Play mode<select id="chordMode"><option value="1" selected>Single note</option><option value="3">Chord</option></select></label>
-  <label>Note expression<select id="noteExpression"><option value="none" selected>None</option><option value="vibrato">Vibrato (manual)</option><option value="bend">Pitch bend (manual)</option></select></label>
   <label class="tempo-control">Tempo <span id="tempoLabel">120 BPM</span><input id="tempo" type="range" min="60" max="180" value="120"></label>
   <label>Loop start<select id="loopSize"><option value="2">½ bar</option><option value="4" selected>1 bar</option></select></label>
-  <span id="instrumentHelp" class="notice">Single note is the default. Select Chord when you want each hum to create a major triad. Vibrato and pitch bend are optional playback effects; None leaves notes clean.</span>
+  <span id="instrumentHelp" class="notice">Single note records the melody as sung. Chord mode creates a major triad. No vibrato or pitch-bend processing is applied.</span>
  </div>
  <div style="display:flex;align-items:end;gap:22px;margin-top:16px;flex-wrap:wrap">
   <div><div class="notice">DETECTED NOTE</div><div id="pitch">—</div></div>
@@ -72,49 +71,37 @@ const A4=440;
 function noteName(m){return ['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'][((m%12)+12)%12]+(Math.floor(m/12)-1)}
 function freqToMidi(f){return 69+12*Math.log2(f/A4)}
 function detect(buf,sr){
- // Decimate by two before analysis. This preserves the 93 ms observation
- // window while halving the work on low-powered phones.
- const N=Math.floor(buf.length/2),x=new Float32Array(N);
- let rms=0;
- for(let i=0;i<N;i++){const v=buf[i*2];x[i]=v;rms+=v*v}
+ // Use a short window and report the centre of that window for accurate timing.
+ const N=buf.length,x=buf;
+ let rms=0;for(let i=0;i<N;i++)rms+=x[i]*x[i];
  rms=Math.sqrt(rms/N);
- if(rms<.0035)return {m:-1,rms,confidence:0};
- const rate=sr/2,minHz=70,maxHz=900;
- const minLag=Math.max(2,Math.floor(rate/maxHz)),maxLag=Math.min(Math.floor(rate/minHz),Math.floor(N*.72));
+ if(rms<.003)return {m:-1,rms,confidence:0};
+ const minHz=75,maxHz=900,minLag=Math.max(2,Math.floor(sr/maxHz));
+ const maxLag=Math.min(Math.floor(sr/minHz),Math.floor(N*.72));
  const diff=new Float64Array(maxLag+1),cmnd=new Float64Array(maxLag+1);
- // Standard YIN difference function and cumulative-mean normalization.
- // Starting the cumulative sum at lag 1 is important: normalizing from
- // minLag biases the result and can select harmonics instead of the root.
  for(let tau=1;tau<=maxLag;tau++){
-  let sum=0;
-  for(let i=0;i<N-maxLag;i+=2){const d=x[i]-x[i+tau];sum+=d*d}
+  let sum=0;for(let i=0,limit=N-tau;i<limit;i+=2){const d=x[i]-x[i+tau];sum+=d*d}
   diff[tau]=sum;
  }
  let running=0;
- for(let tau=1;tau<=maxLag;tau++){
-  running+=diff[tau];
-  cmnd[tau]=running>0?diff[tau]*tau/running:1;
- }
+ for(let tau=1;tau<=maxLag;tau++){running+=diff[tau];cmnd[tau]=running>0?diff[tau]*tau/running:1}
  const candidates=[];
  for(let tau=minLag+1;tau<maxLag;tau++){
-  if(cmnd[tau]<=cmnd[tau-1]&&cmnd[tau]<cmnd[tau+1]&&cmnd[tau]<.24){
-   const a=cmnd[tau-1],b=cmnd[tau],c=cmnd[tau+1];
-   const denom=a-2*b+c;
+  if(cmnd[tau]<.28&&cmnd[tau]<=cmnd[tau-1]&&cmnd[tau]<cmnd[tau+1]){
+   const a=cmnd[tau-1],b=cmnd[tau],c=cmnd[tau+1],denom=a-2*b+c;
    const shift=Math.abs(denom)>1e-10?Math.max(-.5,Math.min(.5,.5*(a-c)/denom)):0;
-   const hz=rate/(tau+shift),m=freqToMidi(hz);
-   if(hz>=minHz&&hz<=maxHz)candidates.push({tau,shift,hz,m,score:b});
+   const hz=sr/(tau+shift);
+   if(hz>=minHz&&hz<=maxHz)candidates.push({m:freqToMidi(hz),score:cmnd[tau]});
   }
  }
  if(!candidates.length)return {m:-1,rms,confidence:0};
- // Prefer a clear low-error period; a small continuity preference prevents
- // octave flips from one frame to the next without blocking real note runs.
  const prior=lastPitch>=0?lastPitch:null;
  candidates.sort((a,b)=>{
-  const continuity=c=>prior===null?0:Math.min(1,Math.abs(c.m-prior)/12)*.035;
-  return (a.score+continuity(a))-(b.score+continuity(b));
+  const penalty=c=>prior===null?0:Math.min(Math.abs(c.m-prior),12)*.012;
+  return (a.score+penalty(a))-(b.score+penalty(b));
  });
  const best=candidates[0],confidence=1-best.score;
- if(confidence<.70)return {m:-1,rms,confidence};
+ if(confidence<.72)return {m:-1,rms,confidence};
  return {m:best.m,rms,confidence};
 }
 function draw(){
@@ -171,7 +158,7 @@ async function start(){
  try{
   audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();await audioCtx.resume();
   stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
-  source=audioCtx.createMediaStreamSource(stream);analyser=audioCtx.createAnalyser();analyser.fftSize=4096;source.connect(analyser);
+  source=audioCtx.createMediaStreamSource(stream);analyser=audioCtx.createAnalyser();analyser.fftSize=2048;source.connect(analyser);
   const generation=++countInGeneration,spb=60/(+$('tempo').value),countInStart=audioCtx.currentTime+.08;
   if(clickTimer){clearInterval(clickTimer);clickTimer=null}
   $('record').textContent='● Cancel count-in';$('status').textContent='Count-in: 4 beats · get ready…';
@@ -240,7 +227,7 @@ function processLeadPitch(m,now){
 function loop(){
  if(!recording)return;
  const data=new Float32Array(analyser.fftSize);analyser.getFloatTimeDomainData(data);
- const d=detect(data,audioCtx.sampleRate),now=audioCtx.currentTime;
+ const d=detect(data,audioCtx.sampleRate),now=audioCtx.currentTime-(analyser.fftSize/(2*audioCtx.sampleRate));
  $('meter').style.width=Math.min(100,d.rms*450)+'%';
  const isLead=$('chordMode').value==='1';
  const isVoiced=d.m>=0&&d.confidence>=(isLead?.58:.72)&&d.rms>=(isLead?.0035:.008);
@@ -334,21 +321,6 @@ function schedulePlaybackCycle(player,key,spec,cycleStart,cycleSeconds,generatio
   const pitches=n.pitches||chordPitches(n.pitch),at=cycleStart+(n.start-playbackStartBeat)*spb,duration=Math.max(.12,n.duration*spb);
   pitches.forEach(pitch=>{
    const voice=player.play(pitch,at,{duration,gain:key==='drum'?0.8:1.0,attack:.006,release:.06});
-   // Expression is opt-in. The default None path leaves the sample untouched.
-   const expression=$('noteExpression')?.value;
-   const rate=voice?.source?.playbackRate;
-   if(rate&&expression==='vibrato'){
-    const base=rate.value||1,depth=.012,step=.035;
-    for(let t=at;t<at+duration;t+=step){
-     rate.setValueAtTime(base*(1+depth),t);
-     rate.setValueAtTime(base*(1-depth),t+step/2);
-    }
-    rate.setValueAtTime(base,at+duration);
-   }else if(rate&&expression==='bend'){
-    const base=rate.value||1;
-    rate.setValueAtTime(base*1.035,at);
-    rate.linearRampToValueAtTime(base,at+Math.min(.22,duration*.45));
-   }
   });
  });
  $('status').textContent='Looping from beat '+playbackStartBeat.toFixed(1)+' · '+spec.label+' · press Stop to end';
