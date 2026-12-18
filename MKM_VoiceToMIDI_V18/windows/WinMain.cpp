@@ -111,6 +111,9 @@ namespace
         std::fill(g_noteActive.begin(), g_noteActive.end(), false);
     }
 
+    void closeMidi();
+    void selectInstrument(int selection);
+
     bool openMidiOutput(UINT deviceId)
     {
         if (g_midiOut && g_midiOutDevice == deviceId) return true;
