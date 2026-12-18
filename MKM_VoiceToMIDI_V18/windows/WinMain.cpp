@@ -41,6 +41,7 @@ namespace
     constexpr UINT ID_SEEK = 1013;
     constexpr UINT ID_IMPORT = 1014;
     constexpr UINT ID_INSTRUMENT = 1015;
+    constexpr UINT ID_MIDI_DEVICE = 1016;
     constexpr int KEY_X = 24;
     constexpr int KEY_W = 118;
     constexpr int ROLL_X = 154;
@@ -78,6 +79,8 @@ namespace
     int g_instrument = 0;
     int g_auditionPitch = -1;
     HWND g_instrumentCombo = nullptr;
+    HWND g_midiDeviceCombo = nullptr;
+    UINT g_midiOutDevice = MIDI_MAPPER;
     int g_midiChannel = 0;
     bool g_loopEnabled = false;
 
@@ -108,6 +111,19 @@ namespace
         std::fill(g_noteActive.begin(), g_noteActive.end(), false);
     }
 
+    bool openMidiOutput(UINT deviceId)
+    {
+        if (g_midiOut && g_midiOutDevice == deviceId) return true;
+        closeMidi();
+        HMIDIOUT output = nullptr;
+        if (midiOutOpen(&output, deviceId, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR)
+            return false;
+        g_midiOut = output;
+        g_midiOutDevice = deviceId;
+        selectInstrument(g_instrument);
+        return true;
+    }
+
     void closeMidi()
     {
         if (g_midiOut) {
@@ -134,7 +150,7 @@ namespace
             MessageBoxW(nullptr, L"There are no notes to play yet. Record or import a transcription first.", L"MKM Playback", MB_ICONINFORMATION);
             return;
         }
-        if (!g_midiOut && midiOutOpen(&g_midiOut, MIDI_MAPPER, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR) {
+        if (!g_midiOut && !openMidiOutput(g_midiOutDevice)) {
             MessageBoxW(nullptr, L"No MIDI output device is available. Check your Windows MIDI output settings.", L"MKM Playback", MB_ICONERROR);
             g_midiOut = nullptr;
             return;
@@ -427,7 +443,7 @@ namespace
         fill(xRec,by,xRec+84,by+bh,g_running?RGB(166,45,57):RGB(75,42,54),5);txt(xRec+11,by+8,L"●",RGB(255,95,111),15,true);txt(xRec+33,by+15,g_running?L"RECORDING":L"RECORD",RGB(255,235,239),8,true);
         const int timeX=xRec+98;fill(timeX,by,timeX+126,by+bh,RGB(8,17,30),5);const double pos=g_playElapsed+(g_playing&&!g_paused?(GetTickCount64()-g_playStartedAt)/1000.0*g_playbackSpeed:0.0);
         wchar_t timeText[32];swprintf(timeText,32,L"%02d:%02d.%02d",int(pos/60),int(pos)%60,int((pos-int(pos))*100));txt(timeX+12,by+7,timeText,RGB(79,224,242),13,true);txt(timeX+13,by+27,L"POSITION",RGB(126,149,180),6);
-        const int statusX=timeX+138;if(g_running)txt(statusX,by+17,L"●  RECORDING",RGB(255,107,119),9,true);else if(g_playing&&!g_paused)txt(statusX,by+17,L"●  PLAYING",RGB(82,229,168),9,true);else if(g_paused)txt(statusX,by+17,L"Ⅱ  PAUSED",RGB(139,188,245),9,true);else txt(statusX,by+17,L"●  READY",RGB(150,174,203),9,true);
+        txt(690,by-5,L"MIDI OUTPUT DEVICE",RGB(135,159,190),7,true);const bool midiConnected=g_midiOut!=nullptr;txt(690,by+31,midiConnected?L"● CONNECTED":L"○ NOT CONNECTED",midiConnected?RGB(82,229,168):RGB(255,177,112),7,true);
         fill(12,153,KEY_X+KEY_W+8,height-16,RGB(17,26,42),7);txt(25,160,L"INSTRUMENT",RGB(143,165,194),8,true);txt(25,198,L"PIANO KEYS",RGB(143,165,194),8,true);
         const int topPitch=84-g_octaveScroll;const wchar_t* solfege[12]={L"Do",L"Do#",L"Re",L"Re#",L"Mi",L"Fa",L"Fa#",L"Sol",L"Sol#",L"La",L"La#",L"Ti"};const bool blackPc[12]={false,true,false,true,false,false,true,false,true,false,true,false};
         // Draw white keys first and overlay shorter black keys.
@@ -459,6 +475,12 @@ namespace
                 for(const wchar_t* item : {L"Grand Piano",L"Electric Piano",L"Organ",L"Synth Lead",L"Guitar",L"Bass",L"Drum Kit"})
                     SendMessageW(g_instrumentCombo,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(item));
                 SendMessageW(g_instrumentCombo,CB_SETCURSEL,0,0);
+                g_midiDeviceCombo = CreateWindowW(WC_COMBOBOXW,L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST|WS_VSCROLL,690,98,195,180,window,(HMENU)ID_MIDI_DEVICE,nullptr,nullptr);
+                SendMessageW(g_midiDeviceCombo,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(L"Windows default output"));
+                SendMessageW(g_midiDeviceCombo,CB_SETITEMDATA,0,static_cast<LPARAM>(MIDI_MAPPER));
+                const UINT midiDeviceCount=midiOutGetNumDevs();
+                for(UINT device=0;device<midiDeviceCount;++device){MIDIOUTCAPSW caps{};if(midiOutGetDevCapsW(device,&caps,sizeof(caps))==MMSYSERR_NOERROR){const LRESULT item=SendMessageW(g_midiDeviceCombo,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(caps.szPname));if(item>=0)SendMessageW(g_midiDeviceCombo,CB_SETITEMDATA,static_cast<WPARAM>(item),static_cast<LPARAM>(device));}}
+                SendMessageW(g_midiDeviceCombo,CB_SETCURSEL,0,0);
                 SetScrollRange(window,SB_HORZ,0,3000,FALSE);
                 SetTimer(window,ID_TIMER,40,nullptr);
                 return 0;
@@ -473,6 +495,10 @@ namespace
                 if (LOWORD(wParam) == ID_INSTRUMENT && HIWORD(wParam) == CBN_SELCHANGE) {
                     const int selected=static_cast<int>(SendMessageW(g_instrumentCombo,CB_GETCURSEL,0,0));
                     selectInstrument(selected);
+                }
+                if (LOWORD(wParam) == ID_MIDI_DEVICE && HIWORD(wParam) == CBN_SELCHANGE) {
+                    const LRESULT selected=SendMessageW(g_midiDeviceCombo,CB_GETCURSEL,0,0);
+                    if(selected>=0){const UINT deviceId=static_cast<UINT>(SendMessageW(g_midiDeviceCombo,CB_GETITEMDATA,static_cast<WPARAM>(selected),0));stopPlayback();if(!openMidiOutput(deviceId)){wchar_t message[256]{};const int n=GetWindowTextW(g_midiDeviceCombo,message,255);(void)n;MessageBoxW(window,L"Windows could not open this MIDI output. If this is a virtual port, check that its MIDI routing application is running.",L"MKM MIDI Output",MB_ICONWARNING);closeMidi();}InvalidateRect(window,nullptr,FALSE);}
                 }
                 if (LOWORD(wParam) == ID_SPEED && HIWORD(wParam) == CBN_SELCHANGE) {
                     if (g_playing && !g_paused) {
