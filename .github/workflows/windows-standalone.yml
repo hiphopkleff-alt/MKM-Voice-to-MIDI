@@ -15,9 +15,7 @@ jobs:
         run: choco install cmake innosetup --yes --no-progress
       - name: Prepare MKM logo application icon
         shell: pwsh
-        run: |
-          & 'MKM_VoiceToMIDI_V18/packaging/windows/PrepareLogo.ps1'
-          if ($LASTEXITCODE -ne 0) { throw 'Logo icon preparation failed.' }
+        run: . 'MKM_VoiceToMIDI_V18/packaging/windows/PrepareLogo.ps1'
       - name: Configure x64 Release
         run: cmake -S MKM_VoiceToMIDI_V18 -B MKM_VoiceToMIDI_V18/build -A x64
       - name: Compile standalone
