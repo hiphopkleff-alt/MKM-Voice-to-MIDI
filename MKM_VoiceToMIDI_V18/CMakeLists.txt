@@ -10,7 +10,12 @@ else()
  target_compile_options(mkm_core PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 if(WIN32)
- add_executable(MKMVoiceToMIDI WIN32 windows/WinMain.cpp)
+ enable_language(RC)
+ set(MKM_ICON_PATH "${CMAKE_CURRENT_SOURCE_DIR}/logo.ico")
+ configure_file(windows/MKMVoiceToMIDI.rc.in
+                "${CMAKE_CURRENT_BINARY_DIR}/MKMVoiceToMIDI.rc" @ONLY)
+ add_executable(MKMVoiceToMIDI WIN32 windows/WinMain.cpp
+                "${CMAKE_CURRENT_BINARY_DIR}/MKMVoiceToMIDI.rc")
  target_link_libraries(MKMVoiceToMIDI PRIVATE mkm_core winmm comdlg32 comctl32 gdiplus)
  target_compile_definitions(MKMVoiceToMIDI PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
  set_target_properties(MKMVoiceToMIDI PROPERTIES OUTPUT_NAME "MKM Voice-to-MIDI")
