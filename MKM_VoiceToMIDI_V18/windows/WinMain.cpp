@@ -506,6 +506,7 @@ namespace
         switch (message)
         {
             case WM_CREATE:
+            {
                 g_instrumentCombo = CreateWindowW(WC_COMBOBOXW,L"",
                     WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST|WS_VSCROLL,
                     24,174,118,190,window,(HMENU)ID_INSTRUMENT,nullptr,nullptr);
@@ -521,6 +522,7 @@ namespace
                 SetScrollRange(window,SB_HORZ,0,3000,FALSE);
                 SetTimer(window,ID_TIMER,40,nullptr);
                 return 0;
+            }
 
             case WM_COMMAND:
 
