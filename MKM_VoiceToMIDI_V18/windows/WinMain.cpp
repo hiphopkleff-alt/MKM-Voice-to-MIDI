@@ -1,5 +1,7 @@
 #define NOMINMAX
 #include <windows.h>
+#include <gdiplus.h>
+#include <memory>
 #include <mmsystem.h>
 #include <commctrl.h>
 #include <algorithm>
@@ -14,6 +16,8 @@
 #pragma comment(lib, "winmm.lib")
 
 namespace {
+ULONG_PTR g_gdiplusToken = 0;
+std::unique_ptr<Gdiplus::Image> g_logoImage;
 constexpr UINT ID_INPUT_DEVICE = 2001;
 constexpr UINT ID_REFRESH_INPUTS = 2002;
 constexpr UINT ID_TIMER = 2003;
@@ -229,6 +233,26 @@ void paintWindow(HWND window) {
     HBRUSH background = CreateSolidBrush(RGB(10, 17, 30));
     FillRect(dc, &client, background);
     DeleteObject(background);
+
+    // Draw the existing MKM logo as a subtle full-window watermark.
+    if (g_logoImage && g_logoImage->GetLastStatus() == Gdiplus::Ok) {
+        Gdiplus::Graphics graphics(dc);
+        graphics.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
+        Gdiplus::ImageAttributes attributes;
+        Gdiplus::ColorMatrix matrix = {{
+            {1.0f, 0.0f, 0.0f, 0.0f, 0.0f},
+            {0.0f, 1.0f, 0.0f, 0.0f, 0.0f},
+            {0.0f, 0.0f, 1.0f, 0.0f, 0.0f},
+            {0.0f, 0.0f, 0.0f, 0.13f, 0.0f},
+            {0.0f, 0.0f, 0.0f, 0.0f, 1.0f}
+        }};
+        attributes.SetColorMatrix(&matrix, Gdiplus::ColorMatrixFlagsDefault,
+                                  Gdiplus::ColorAdjustTypeBitmap);
+        graphics.DrawImage(g_logoImage.get(),
+            Gdiplus::Rect(0, 0, client.right - client.left, client.bottom - client.top),
+            0, 0, g_logoImage->GetWidth(), g_logoImage->GetHeight(),
+            Gdiplus::UnitPixel, &attributes);
+    }
     SetBkMode(dc, TRANSPARENT);
 
     HFONT titleFont = CreateFontW(26, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
@@ -312,6 +336,17 @@ LRESULT CALLBACK windowProcedure(HWND window, UINT message, WPARAM wParam, LPARA
 }
 
 int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int show) {
+    Gdiplus::GdiplusStartupInput gdiplusInput;
+    if (Gdiplus::GdiplusStartup(&g_gdiplusToken, &gdiplusInput, nullptr) == Gdiplus::Ok) {
+        wchar_t modulePath[MAX_PATH]{};
+        GetModuleFileNameW(nullptr, modulePath, MAX_PATH);
+        std::wstring logoPath(modulePath);
+        const size_t slash = logoPath.find_last_of(L"\\/");
+        if (slash != std::wstring::npos) logoPath.resize(slash + 1);
+        logoPath += L"logo.jpg";
+        g_logoImage = std::make_unique<Gdiplus::Image>(logoPath.c_str());
+        if (g_logoImage->GetLastStatus() != Gdiplus::Ok) g_logoImage.reset();
+    }
     INITCOMMONCONTROLSEX controls{sizeof(INITCOMMONCONTROLSEX), ICC_STANDARD_CLASSES};
     InitCommonControlsEx(&controls);
 
@@ -338,5 +373,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int show) {
         TranslateMessage(&message);
         DispatchMessageW(&message);
     }
+    g_logoImage.reset();
+    if (g_gdiplusToken) Gdiplus::GdiplusShutdown(g_gdiplusToken);
     return static_cast<int>(message.wParam);
 }
