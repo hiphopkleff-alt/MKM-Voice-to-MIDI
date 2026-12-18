@@ -82,6 +82,8 @@ namespace
     HWND g_midiDeviceCombo = nullptr;
     UINT g_midiOutDevice = MIDI_MAPPER;
     int g_midiChannel = 0;
+    int g_livePitch = -1;
+    int g_liveSilenceHops = 0;
     bool g_loopEnabled = false;
 
     HMIDIOUT g_midiOut = nullptr;
@@ -113,6 +115,31 @@ namespace
 
     void closeMidi();
     void selectInstrument(int selection);
+
+    void stopLiveMidiNote()
+    {
+        if (g_livePitch >= 0)
+            midiMessage(0x80, static_cast<unsigned char>(g_livePitch), 0);
+        g_livePitch = -1;
+        g_liveSilenceHops = 0;
+    }
+
+    void updateLiveMidi(const mkm::PitchFrame& pitch)
+    {
+        if (!g_running.load(std::memory_order_acquire) || !g_midiOut) return;
+        const bool voiced = pitch.midiNote >= 0 && pitch.confidence >= 0.68f;
+        if (!voiced) {
+            if (g_livePitch >= 0 && ++g_liveSilenceHops >= 8)
+                stopLiveMidiNote();
+            return;
+        }
+        g_liveSilenceHops = 0;
+        if (pitch.midiNote == g_livePitch) return;
+        stopLiveMidiNote();
+        g_livePitch = std::clamp(pitch.midiNote, 0, 127);
+        const int velocity = std::clamp(70 + static_cast<int>(pitch.rms * 180.0f), 70, 120);
+        midiMessage(0x90, static_cast<unsigned char>(g_livePitch), static_cast<unsigned char>(velocity));
+    }
 
     bool openMidiOutput(UINT deviceId)
     {
@@ -260,6 +287,7 @@ namespace
 
     void stop()
     {
+        stopLiveMidiNote();
         // Flip this before stopping/resetting the device so callbacks cannot
         // re-queue buffers while Windows is trying to drain the capture queue.
         const bool wasRunning = g_running.exchange(false, std::memory_order_acq_rel);
@@ -321,6 +349,11 @@ namespace
     void start()
     {
         stop();
+        if (!g_midiOut && !openMidiOutput(g_midiOutDevice)) {
+            // Audio transcription remains available even if no MIDI output is configured.
+        }
+        g_livePitch = -1;
+        g_liveSilenceHops = 0;
 
         g_assembler.clear();
         g_notes.clear();
@@ -423,6 +456,7 @@ namespace
         );
 
         g_assembler.push(pitch);
+        updateLiveMidi(pitch);
         g_notes = g_assembler.notes();
 
         g_time += double(HOP) / SR;
