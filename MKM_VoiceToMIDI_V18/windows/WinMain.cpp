@@ -80,11 +80,11 @@ bool findMidiBridge() {
         HMIDIOUT output = nullptr;
         if (midiOutOpen(&output, id, 0, 0, CALLBACK_NULL) == MMSYSERR_NOERROR) {
             g_midiOut = output;
-                        setStatus(g_midiStatus, L"MIDI bridge: CONNECTED — ready for FL Studio");
+                        setStatus(g_midiStatus, L"MIDI bridge: CONNECTED — ready for any MIDI-input DAW");
             return true;
         }
     }
-    setStatus(g_midiStatus, L"MIDI bridge: NOT FOUND — start loopMIDI and create port “MKM Voice-to-MIDI”");
+    setStatus(g_midiStatus, L"MIDI bridge: NOT FOUND — start a virtual MIDI port named “MKM Voice-to-MIDI”");
     return false;
 }
 
@@ -268,8 +268,8 @@ void paintWindow(HWND window) {
     SetTextColor(dc, RGB(210, 222, 240));
     TextOutW(dc, 35, 70, L"MICROPHONE INPUT BRIDGE", 23);
     SetTextColor(dc, RGB(139, 160, 188));
-    TextOutW(dc, 35, 260, L"Choose your microphone here. MKM converts your voice into MIDI for FL Studio.", 75);
-    TextOutW(dc, 35, 286, L"Select the MKM Voice-to-MIDI input in FL Studio's MIDI settings.", 64);
+    TextOutW(dc, 35, 260, L"Choose your microphone here. MKM sends MIDI to your selected DAW.", 75);
+    TextOutW(dc, 35, 286, L"Enable the MKM Voice-to-MIDI input in your DAW's MIDI settings.", 64);
     SelectObject(dc, old);
     DeleteObject(titleFont);
     DeleteObject(normalFont);

@@ -1,42 +1,47 @@
 # MKM Voice-to-MIDI
 
-MKM has two separate products. The phone browser application in `browser/` is independent and is not changed by the Windows application work.
+MKM has two separate products. The phone/browser application in `browser/` is independent and is not changed by the Windows application work.
 
-## Windows application: microphone-to-MIDI input bridge
+## Windows application: microphone-to-MIDI bridge
 
-The Windows application is intentionally a small input bridge. It is not a music studio, instrument player, piano roll, or MIDI editor. The existing MKM logo is used as a subtle full-window background watermark and as the application/installer icon.
+The Windows application is a standalone microphone-to-MIDI bridge. It is not yet a native VST/AU/AAX plug-in. It listens to a microphone, tracks one sung or hummed pitch at a time, and sends MIDI Note On/Off messages to a Windows MIDI output port.
 
-When MKM opens:
-- It lists the Windows microphone input devices detected by the laptop.
-- It selects the Windows default microphone and starts listening automatically.
-- The user can choose another connected microphone from the **Microphone Input Device** list.
-- **Refresh devices** rescans the connected microphone inputs.
-- MKM detects a sung or hummed monophonic pitch and sends MIDI Note On/Off messages.
-- The app displays microphone and MIDI-bridge connection status.
+## DAW compatibility
 
-There are no instrument, chord, tempo, recording, playback, pause, piano-roll, or MIDI-editing controls. Select the instrument and record/monitor inside FL Studio.
+The MIDI bridge is designed to work with any Windows DAW that can receive input from a Windows MIDI port, including FL Studio, Cubase, Ableton Live, Reason, Studio One, REAPER and other compatible hosts.
 
-## FL Studio connection
+The DAW does not load MKM as an instrument plug-in in this version. Instead, it receives MIDI from the MKM virtual MIDI port. In the DAW, enable the input named **MKM Voice-to-MIDI**, then route/arm that MIDI input to the instrument track you want to play.
 
-The current Windows bridge sends MIDI to a Windows MIDI output port. To provide a virtual port that FL Studio can receive:
+### Virtual MIDI port setup
 
-1. Install and open **loopMIDI**.
+The current Windows build uses a third-party virtual MIDI driver. It does not install a kernel MIDI driver of its own.
+
+1. Install and open loopMIDI (official site: https://www.tobias-erichsen.de/software/loopmidi.html).
 2. Create a virtual port named exactly **MKM Voice-to-MIDI** and leave loopMIDI running.
-3. Open MKM Voice-to-MIDI. Choose the microphone you want in **Microphone Input Device**. Microphone capture starts automatically.
-4. MKM automatically searches for the loopMIDI output port named **MKM Voice-to-MIDI**. Its status should say **CONNECTED**.
-5. In FL Studio, open MIDI settings and enable the corresponding **MKM Voice-to-MIDI** input port.
-6. Select an instrument channel in FL Studio and play/sing/hum into the selected microphone. MKM sends the detected notes as MIDI to FL Studio.
+3. Open MKM Voice-to-MIDI. Choose the microphone in **Microphone Input Device**. Microphone capture starts automatically.
+4. MKM searches for the virtual MIDI output named **MKM Voice-to-MIDI**. Its status should say **CONNECTED**.
+5. In your DAW, open MIDI/device settings and enable the corresponding **MKM Voice-to-MIDI** input.
+6. Select or arm an instrument/MIDI track to receive that input, then sing or hum into the microphone.
 
-Important: the present Windows build uses loopMIDI as the virtual MIDI driver. MKM does not yet install its own Windows MIDI driver, so the named loopMIDI port must be running for FL Studio to receive notes. The microphone is selected in MKM; the MIDI input is enabled in FL Studio. This is MIDI input, not an audio-input assignment.
+This routing is host-neutral: once the virtual MIDI port is available, the DAW only needs to support Windows MIDI input. Exact input/track setup differs by DAW.
 
-The real-time voice-to-MIDI path is monophonic: it follows one sung or hummed note at a time. It does not currently transcribe simultaneous vocal chords.
+## Plug-in format status
+
+A native VST3 plug-in is a separate development target and is not included in this installer. The repository contains a host-neutral transcription engine, but that engine alone is not a VST3 plug-in. Cubase 5 also predates VST3 support, so it needs a legacy-compatible route. Do not copy the engine library into a DAW plug-in folder or expect MKM to appear in a plug-in browser.
+
+## Current limitations
+
+- Real-time voice-to-MIDI is monophonic: it follows one sung/hummed note at a time, not simultaneous vocal chords.
+- This is MIDI input, not audio-input assignment.
+- The virtual MIDI driver must be installed and running in the current Windows build.
+- The installer does not yet bundle or silently install the third-party virtual MIDI driver.
 
 ## Build and test
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release
-ctest --test-dir build --output-on-failure
+ctest --test-dir build -C Release --output-on-failure
 ```
 
-The automated Windows workflow builds and packages the standalone Windows application. A successful CI build confirms compilation and automated core tests; microphone, virtual-port, and FL Studio behavior still require a real Windows laptop test.
+The automated Windows workflow builds and packages the standalone Windows application. A successful CI build confirms compilation and automated core tests; microphone, virtual-port and DAW behavior still require testing on a real Windows computer.
