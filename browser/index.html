@@ -72,42 +72,50 @@ const A4=440;
 function noteName(m){return ['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'][((m%12)+12)%12]+(Math.floor(m/12)-1)}
 function freqToMidi(f){return 69+12*Math.log2(f/A4)}
 function detect(buf,sr){
- let rms=0;for(let i=0;i<buf.length;i++)rms+=buf[i]*buf[i];rms=Math.sqrt(rms/buf.length);
+ // Decimate by two before analysis. This preserves the 93 ms observation
+ // window while halving the work on low-powered phones.
+ const N=Math.floor(buf.length/2),x=new Float32Array(N);
+ let rms=0;
+ for(let i=0;i<N;i++){const v=buf[i*2];x[i]=v;rms+=v*v}
+ rms=Math.sqrt(rms/N);
  if(rms<.0035)return {m:-1,rms,confidence:0};
- // Longer YIN window improves fundamental-frequency resolution, especially
- // on lower sung notes. Search the full useful vocal range, not just midrange.
- const minHz=70,maxHz=900;
- const minLag=Math.max(2,Math.floor(sr/maxHz)),maxLag=Math.min(Math.floor(sr/minHz),Math.floor(buf.length*.72));
+ const rate=sr/2,minHz=70,maxHz=900;
+ const minLag=Math.max(2,Math.floor(rate/maxHz)),maxLag=Math.min(Math.floor(rate/minHz),Math.floor(N*.72));
  const diff=new Float64Array(maxLag+1),cmnd=new Float64Array(maxLag+1);
- const usable=buf.length-maxLag;
- for(let tau=minLag;tau<=maxLag;tau++){
+ // Standard YIN difference function and cumulative-mean normalization.
+ // Starting the cumulative sum at lag 1 is important: normalizing from
+ // minLag biases the result and can select harmonics instead of the root.
+ for(let tau=1;tau<=maxLag;tau++){
   let sum=0;
-  for(let i=0;i<usable;i+=2){const d=buf[i]-buf[i+tau];sum+=d*d}
+  for(let i=0;i<N-maxLag;i+=2){const d=x[i]-x[i+tau];sum+=d*d}
   diff[tau]=sum;
  }
  let running=0;
- for(let tau=minLag;tau<=maxLag;tau++){
+ for(let tau=1;tau<=maxLag;tau++){
   running+=diff[tau];
-  cmnd[tau]=running?diff[tau]*(tau-minLag+1)/running:1;
+  cmnd[tau]=running>0?diff[tau]*tau/running:1;
  }
- // Select the first convincing local minimum: this favours the true
- // fundamental and reduces octave errors from stronger upper harmonics.
- let chosen=-1;
+ const candidates=[];
  for(let tau=minLag+1;tau<maxLag;tau++){
-  if(cmnd[tau]<.13&&cmnd[tau]<=cmnd[tau-1]&&cmnd[tau]<=cmnd[tau+1]){
-   chosen=tau;break;
+  if(cmnd[tau]<=cmnd[tau-1]&&cmnd[tau]<cmnd[tau+1]&&cmnd[tau]<.24){
+   const a=cmnd[tau-1],b=cmnd[tau],c=cmnd[tau+1];
+   const denom=a-2*b+c;
+   const shift=Math.abs(denom)>1e-10?Math.max(-.5,Math.min(.5,.5*(a-c)/denom)):0;
+   const hz=rate/(tau+shift),m=freqToMidi(hz);
+   if(hz>=minHz&&hz<=maxHz)candidates.push({tau,shift,hz,m,score:b});
   }
  }
- if(chosen<0){
-  let best=1;
-  for(let tau=minLag;tau<=maxLag;tau++)if(cmnd[tau]<best){best=cmnd[tau];chosen=tau}
-  if(best>.30)return {m:-1,rms,confidence:1-best};
- }
- const a=cmnd[chosen-1]??cmnd[chosen],b=cmnd[chosen],c=cmnd[chosen+1]??b;
- const denom=a-2*b+c,shift=Math.abs(denom)>1e-9?Math.max(-.5,Math.min(.5,.5*(a-c)/denom)):0;
- const hz=sr/(chosen+shift),confidence=1-b;
- if(hz<minHz||hz>maxHz||confidence<.58)return {m:-1,rms,confidence};
- return {m:freqToMidi(hz),rms,confidence};
+ if(!candidates.length)return {m:-1,rms,confidence:0};
+ // Prefer a clear low-error period; a small continuity preference prevents
+ // octave flips from one frame to the next without blocking real note runs.
+ const prior=lastPitch>=0?lastPitch:null;
+ candidates.sort((a,b)=>{
+  const continuity=c=>prior===null?0:Math.min(1,Math.abs(c.m-prior)/12)*.035;
+  return (a.score+continuity(a))-(b.score+continuity(b));
+ });
+ const best=candidates[0],confidence=1-best.score;
+ if(confidence<.70)return {m:-1,rms,confidence};
+ return {m:best.m,rms,confidence};
 }
 function draw(){
  const row=12,allPitches=[];notes.forEach(n=>(n.pitches||chordPitches(n.pitch)).forEach(p=>allPitches.push(p)));if(current)(current.pitches||chordPitches(current.pitch)).forEach(p=>allPitches.push(p));
@@ -209,7 +217,7 @@ function processLeadPitch(m,now){
  const target=Math.round(m);
  if(!leadSegment){
   leadSegment={pitch:target,start:now,last:now};
-  leadCandidate=null;
+  lastPitch=target;leadCandidate=null;
   return;
  }
  if(target===leadSegment.pitch){
@@ -226,7 +234,7 @@ function processLeadPitch(m,now){
   const transition=leadCandidate.start;
   finishLeadNote(transition);
   leadSegment={pitch:target,start:transition,last:now};
-  leadCandidate=null;
+  lastPitch=target;leadCandidate=null;
  }
 }
 function loop(){
@@ -371,17 +379,15 @@ function vlq(v){let b=[v&127];while((v>>=7)){b.unshift((v&127)|128)}return b}
 function exportMidi(){const ev=[];notes.forEach(n=>{const st=Math.round(n.start*480),en=Math.round((n.start+n.duration)*480);(n.pitches||chordPitches(n.pitch)).forEach(pitch=>{ev.push({t:st,b:[0x90,pitch,100]},{t:en,b:[0x80,pitch,0]});})});ev.sort((a,b)=>a.t-b.t||(a.b[0]-b.b[0]));let track=[],prev=0;ev.forEach(e=>{track.push(...vlq(e.t-prev),...e.b);prev=e.t});const micros=Math.round(60000000/(+$('tempo').value));track.push(0,255,81,3,(micros>>16)&255,(micros>>8)&255,micros&255,0,255,47,0);const be=(n)=>[(n>>>24)&255,(n>>>16)&255,(n>>>8)&255,n&255];const bytes=[...Array.from('MThd').map(c=>c.charCodeAt(0)),0,0,0,6,0,0,0,1,1,224,...Array.from('MTrk').map(c=>c.charCodeAt(0)),...be(track.length),...track];const blob=new Blob([new Uint8Array(bytes)],{type:'audio/midi'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='MKM-melody.mid';a.click();URL.revokeObjectURL(a.href)}
 function updateChordAvailability(){
  const isDrum=$('instrument').value==='drum';
- ['chordMode','chordType'].forEach(id=>{
-  const el=$(id),label=document.querySelector('label[for="'+id+'"]');
-  el.disabled=isDrum;
-  el.style.opacity=isDrum?'.38':'1';
-  el.style.cursor=isDrum?'not-allowed':'pointer';
-  if(label)label.style.opacity=isDrum?'.38':'1';
- });
+ const mode=$('chordMode');
+ mode.disabled=isDrum;
+ mode.style.opacity=isDrum?'.38':'1';
+ mode.style.cursor=isDrum?'not-allowed':'pointer';
+ if(isDrum)mode.value='1';
  const spec=gmInstruments[$('instrument').value];
  $('instrumentHelp').textContent=isDrum
-  ?'Drum Kit selected. Chord voices and chord quality are unavailable for drum sounds.'
-  :spec.label+' selected. Choose Single note for melody or Chord for three notes played together on every captured pitch.';
+  ?'Drum Kit selected. Single-note capture only.'
+  :spec.label+' selected. Single note is the default; select Chord to create a major triad. Expression effects are off unless selected.';
  $('play').textContent='▶ Play';
 }
 canvas.addEventListener('pointerdown',e=>{if(transportRunning)return;draggingPlayhead=true;canvas.setPointerCapture(e.pointerId);setPlayheadFromPointer(e)});
@@ -389,7 +395,7 @@ canvas.addEventListener('pointermove',e=>{if(draggingPlayhead&&!transportRunning
 canvas.addEventListener('pointerup',()=>{draggingPlayhead=false});
 canvas.addEventListener('pointercancel',()=>{draggingPlayhead=false});
 function setPlayheadFromPointer(e){const r=canvas.getBoundingClientRect(),x=(e.clientX-r.left)*(canvas.width/r.width);cursorBeat=Math.max(0,Math.min(notes.reduce((v,n)=>Math.max(v,n.start+n.duration),0),x/110));draw()}
-$('record').onclick=()=>recording||countInTimer?stop():start();$('clickTrack').onclick=()=>clickEnabled?stopClick():startClick().catch(e=>$('status').textContent='Click unavailable: '+e.message);$('stop').onclick=()=>{stop();stopPlay();stopClick();stopTransport()};$('play').onclick=play;$('clear').onclick=()=>{stop();stopPlay();notes=[];cursorBeat=0;playbackStartBeat=0;document.querySelector('.rollscroll').scrollLeft=0;draw();$('status').textContent='Notes cleared'};$('export').onclick=exportMidi;$('tempo').oninput=e=>{$('tempoLabel').textContent=e.target.value+' BPM';draw()};$('snapGrid').onchange=()=>{draw();$('status').textContent='Grid set to '+$('snapGrid').selectedOptions[0].text};$('snapToggle').onclick=()=>{snapAllNotes();draw();$('status').textContent='All captured chords snapped to '+$('snapGrid').selectedOptions[0].text};$('loopSize').onchange=draw;$('chordMode').onchange=()=>draw();$('chordType').onchange=()=>draw();$('instrument').onchange=()=>{updateChordAvailability();draw()};
+$('record').onclick=()=>recording||countInTimer?stop():start();$('clickTrack').onclick=()=>clickEnabled?stopClick():startClick().catch(e=>$('status').textContent='Click unavailable: '+e.message);$('stop').onclick=()=>{stop();stopPlay();stopClick();stopTransport()};$('play').onclick=play;$('clear').onclick=()=>{stop();stopPlay();notes=[];cursorBeat=0;playbackStartBeat=0;document.querySelector('.rollscroll').scrollLeft=0;draw();$('status').textContent='Notes cleared'};$('export').onclick=exportMidi;$('tempo').oninput=e=>{$('tempoLabel').textContent=e.target.value+' BPM';draw()};$('snapGrid').onchange=()=>{draw();$('status').textContent='Grid set to '+$('snapGrid').selectedOptions[0].text};$('snapToggle').onclick=()=>{snapAllNotes();draw();$('status').textContent='All captured chords snapped to '+$('snapGrid').selectedOptions[0].text};$('loopSize').onchange=draw;$('chordMode').onchange=()=>draw();$('instrument').onchange=()=>{updateChordAvailability();draw()};
 updateChordAvailability();
 draw();
 })();
