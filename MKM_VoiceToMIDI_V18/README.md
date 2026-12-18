@@ -9,6 +9,33 @@ Standalone voice-to-MIDI application and shared C++ transcription engine.
 - MIDI Note On/Off event generation with sample offsets and velocity.
 - Windows desktop shell with microphone capture and transport controls (Play, Pause, Stop, Start Live, Stop Capture), subject to Windows build/runtime verification.
 
+
+## Live microphone-to-DAW MIDI routing (new Windows milestone)
+
+The Windows standalone shell now enumerates Windows MIDI output devices and
+allows one output to be selected. During microphone capture, detected pitch
+changes are sent as MIDI Note On/Off messages to that selected output. A note
+is released after the pitch detector reports sustained silence; changing pitch
+releases the previous note before starting the next one. This is a first
+monophonic live-routing implementation and still needs Windows hardware and
+DAW validation.
+
+### Connecting to FL Studio or Cubase through a virtual MIDI port
+
+1. Install and open **loopMIDI** on the Windows computer.
+2. Create a loopMIDI port named **MKM Voice-to-MIDI** and leave loopMIDI running.
+3. Launch the MKM standalone application and select **MKM Voice-to-MIDI** in
+   the MIDI Output Device list. The application must show MIDI output connected.
+4. In FL Studio or Cubase, enable that same loopMIDI port as a MIDI input.
+5. Arm a MIDI/instrument track, select the virtual port as its input, then start
+   microphone capture in MKM. Sing or hum one note at a time to send note events
+   into the DAW.
+
+The loopMIDI port is created by the separate loopMIDI utility; MKM does not yet
+install its own virtual MIDI driver. The DAW receives MIDI, not the microphone
+audio. The current live transcription path is monophonic; simultaneous vocal
+chords are not yet supported by this real-time output path.
+
 ## VST3 status
 This package contains the shared processing engine and integration specification, not a finished `.vst3` plug-in. A real VST3 component/controller, SDK integration, host MIDI event output, state serialization, and DAW validation are still required.
 
