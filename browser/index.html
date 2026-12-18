@@ -193,12 +193,28 @@ function finishLeadNote(endTime){
  notes.sort((a,b)=>a.start-b.start);draw();
 }
 function processLeadPitch(m,now){
- if(!leadSegment){leadSegment={pitch:m,start:now,last:now};leadCandidate=null;return}
- // Ignore tiny detector wobble, but do not bend or smear the note.
- if(Math.abs(m-leadSegment.pitch)<.58){leadSegment.last=now;leadCandidate=null;return}
+ // Lead capture is deliberately note-based: no vibrato synthesis, glide, or
+ // pitch-bend smoothing. A brief confirmation rejects single-frame detector errors.
  const target=Math.round(m);
- if(!leadCandidate||leadCandidate.pitch!==target)leadCandidate={pitch:target,start:now,since:now};
- if(now-leadCandidate.since>=.045){
+ if(!leadSegment){
+  leadSegment={pitch:target,start:now,last:now};
+  leadCandidate=null;
+  return;
+ }
+ const distance=Math.abs(m-leadSegment.pitch);
+ if(target===leadSegment.pitch||distance<.43){
+  leadSegment.last=now;
+  leadCandidate=null;
+  return;
+ }
+ if(!leadCandidate||leadCandidate.pitch!==target){
+  leadCandidate={pitch:target,start:now,since:now,count:1};
+ }else{
+  leadCandidate.count++;
+ }
+ // Two consecutive frames are enough to catch quick Makossa-style runs while
+ // avoiding a note change caused by one bad pitch estimate.
+ if(leadCandidate.count>=2&&now-leadCandidate.since>=.025){
   const transition=leadCandidate.start;
   finishLeadNote(transition);
   leadSegment={pitch:target,start:transition,last:now};
@@ -211,7 +227,7 @@ function loop(){
  const d=detect(data,audioCtx.sampleRate),now=audioCtx.currentTime;
  $('meter').style.width=Math.min(100,d.rms*450)+'%';
  const isLead=$('chordMode').value==='1';
- const isVoiced=d.m>=0&&d.confidence>=(isLead?.68:.78)&&d.rms>=(isLead?.006:.010);
+ const isVoiced=d.m>=0&&d.confidence>=(isLead?.64:.78)&&d.rms>=(isLead?.006:.010);
  if($('chordMode').value==='1'){
   if(isVoiced){
    leadSilenceSince=0;processLeadPitch(d.m,now);$('pitch').textContent=noteName(Math.round(d.m));
@@ -219,7 +235,7 @@ function loop(){
    $('pitch').textContent='—';
    if(leadSegment){
     if(!leadSilenceSince)leadSilenceSince=now;
-    if(now-leadSilenceSince>=.13){finishLeadNote(leadSegment.last);leadSilenceSince=0;leadCandidate=null;}
+    if(now-leadSilenceSince>=.10){finishLeadNote(leadSegment.last);leadSilenceSince=0;leadCandidate=null;}
    }
   }
  }else if(isVoiced){
@@ -243,7 +259,7 @@ const gmInstruments={
  electric_piano:{name:'electric_piano_1',label:'Electric Piano'},
  organ:{name:'drawbar_organ',label:'Organ'},
  synth_lead:{name:'lead_2_sawtooth',label:'Synth Lead'},
- guitar:{name:'acoustic_guitar_steel',label:'Guitar'},
+ guitar:{name:'electric_guitar_clean',label:'Clean Electric Guitar'},
  bass:{name:'electric_bass_finger',label:'Bass'},
  drum:{name:'percussion',label:'Drum Kit'}
 };
