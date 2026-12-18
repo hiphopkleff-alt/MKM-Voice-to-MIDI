@@ -21,6 +21,8 @@ std::unique_ptr<Gdiplus::Image> g_logoImage;
 constexpr UINT ID_INPUT_DEVICE = 2001;
 constexpr UINT ID_REFRESH_INPUTS = 2002;
 constexpr UINT ID_TIMER = 2003;
+constexpr UINT ID_MIDI_DEVICE = 2004;
+constexpr UINT ID_REFRESH_MIDI = 2005;
 constexpr int SAMPLE_RATE = 44100;
 constexpr int FRAME_SIZE = 4096;
 constexpr int HOP_SIZE = 441;
@@ -36,9 +38,12 @@ mkm::PitchTracker g_pitchTracker(SAMPLE_RATE);
 double g_audioTime = 0.0;
 
 HWND g_inputCombo = nullptr;
+HWND g_midiCombo = nullptr;
 HWND g_micStatus = nullptr;
 HWND g_midiStatus = nullptr;
 UINT g_selectedInput = WAVE_MAPPER;
+UINT g_selectedMidiOutput = MIDI_MAPPER;
+bool g_hasSelectedMidiOutput = false;
 
 HMIDIOUT g_midiOut = nullptr;
 int g_liveNote = -1;
@@ -70,22 +75,60 @@ void closeMidiBridge() {
     }
 }
 
-bool findMidiBridge() {
-    if (g_midiOut) return true;
+bool openSelectedMidiOutput() {
+    closeMidiBridge();
+    if (!g_hasSelectedMidiOutput) {
+        setStatus(g_midiStatus, L"MIDI output: select a device or create a virtual MIDI port");
+        return false;
+    }
+    HMIDIOUT output = nullptr;
+    if (midiOutOpen(&output, g_selectedMidiOutput, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR) {
+        setStatus(g_midiStatus, L"MIDI output: could not open selected device");
+        return false;
+    }
+    g_midiOut = output;
+    MIDIOUTCAPSW caps{};
+    if (midiOutGetDevCapsW(g_selectedMidiOutput, &caps, sizeof(caps)) == MMSYSERR_NOERROR) {
+        std::wstring status = L"MIDI output: CONNECTED — ";
+        status += caps.szPname;
+        setStatus(g_midiStatus, status.c_str());
+    } else {
+        setStatus(g_midiStatus, L"MIDI output: CONNECTED");
+    }
+    return true;
+}
+
+void populateMidiDevices() {
+    if (!g_midiCombo) return;
+    SendMessageW(g_midiCombo, CB_RESETCONTENT, 0, 0);
     const UINT count = midiOutGetNumDevs();
+    int preferred = -1;
     for (UINT id = 0; id < count; ++id) {
         MIDIOUTCAPSW caps{};
         if (midiOutGetDevCapsW(id, &caps, sizeof(caps)) != MMSYSERR_NOERROR) continue;
-        if (!wcsstr(caps.szPname, L"MKM Voice-to-MIDI")) continue;
-        HMIDIOUT output = nullptr;
-        if (midiOutOpen(&output, id, 0, 0, CALLBACK_NULL) == MMSYSERR_NOERROR) {
-            g_midiOut = output;
-                        setStatus(g_midiStatus, L"MIDI bridge: CONNECTED — ready for any MIDI-input DAW");
-            return true;
-        }
+        LRESULT item = SendMessageW(g_midiCombo, CB_ADDSTRING, 0,
+                                    reinterpret_cast<LPARAM>(caps.szPname));
+        if (item < 0) continue;
+        SendMessageW(g_midiCombo, CB_SETITEMDATA, static_cast<WPARAM>(item), id);
+        if (wcsstr(caps.szPname, L"MKM Voice-to-MIDI")) preferred = static_cast<int>(item);
     }
-    setStatus(g_midiStatus, L"MIDI bridge: NOT FOUND — start a virtual MIDI port named “MKM Voice-to-MIDI”");
-    return false;
+    if (preferred < 0 && count > 0) preferred = 0;
+    if (preferred >= 0) {
+        SendMessageW(g_midiCombo, CB_SETCURSEL, preferred, 0);
+        g_selectedMidiOutput = static_cast<UINT>(SendMessageW(
+            g_midiCombo, CB_GETITEMDATA, static_cast<WPARAM>(preferred), 0));
+        g_hasSelectedMidiOutput = true;
+        openSelectedMidiOutput();
+    } else {
+        g_hasSelectedMidiOutput = false;
+        closeMidiBridge();
+        setStatus(g_midiStatus, L"MIDI output: no devices found — install/create a virtual MIDI port");
+    }
+}
+
+void refreshMidiDevices() {
+    closeMidiBridge();
+    populateMidiDevices();
 }
 
 void sendPitch(const mkm::PitchFrame& pitch) {
@@ -268,8 +311,7 @@ void paintWindow(HWND window) {
     SetTextColor(dc, RGB(210, 222, 240));
     TextOutW(dc, 35, 70, L"MICROPHONE INPUT BRIDGE", 23);
     SetTextColor(dc, RGB(139, 160, 188));
-    TextOutW(dc, 35, 260, L"Choose your microphone here. MKM sends MIDI to your selected DAW.", 75);
-    TextOutW(dc, 35, 286, L"Enable the MKM Voice-to-MIDI input in your DAW's MIDI settings.", 64);
+    TextOutW(dc, 35, 355, L"Enable the selected MIDI input in your DAW and route it to an instrument track.", 79);
     SelectObject(dc, old);
     DeleteObject(titleFont);
     DeleteObject(normalFont);
@@ -280,18 +322,25 @@ LRESULT CALLBACK windowProcedure(HWND window, UINT message, WPARAM wParam, LPARA
     switch (message) {
     case WM_CREATE:
         CreateWindowW(L"STATIC", L"MICROPHONE INPUT DEVICE", WS_CHILD | WS_VISIBLE,
-                      36, 125, 260, 22, window, nullptr, nullptr, nullptr);
+                      36, 112, 260, 22, window, nullptr, nullptr, nullptr);
         g_inputCombo = CreateWindowW(WC_COMBOBOXW, L"",
             WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST | WS_VSCROLL,
-            36, 151, 430, 260, window, reinterpret_cast<HMENU>(ID_INPUT_DEVICE), nullptr, nullptr);
-        CreateWindowW(L"BUTTON", L"Refresh devices", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-                      478, 151, 112, 28, window, reinterpret_cast<HMENU>(ID_REFRESH_INPUTS), nullptr, nullptr);
+            36, 138, 430, 260, window, reinterpret_cast<HMENU>(ID_INPUT_DEVICE), nullptr, nullptr);
+        CreateWindowW(L"BUTTON", L"Refresh", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+                      478, 138, 112, 28, window, reinterpret_cast<HMENU>(ID_REFRESH_INPUTS), nullptr, nullptr);
         g_micStatus = CreateWindowW(L"STATIC", L"Microphone: starting...",
-            WS_CHILD | WS_VISIBLE, 36, 196, 560, 24, window, nullptr, nullptr, nullptr);
-        g_midiStatus = CreateWindowW(L"STATIC", L"MIDI bridge: checking...",
-            WS_CHILD | WS_VISIBLE, 36, 225, 560, 24, window, nullptr, nullptr, nullptr);
+            WS_CHILD | WS_VISIBLE, 36, 178, 560, 24, window, nullptr, nullptr, nullptr);
+        CreateWindowW(L"STATIC", L"MIDI OUTPUT DEVICE", WS_CHILD | WS_VISIBLE,
+                      36, 218, 260, 22, window, nullptr, nullptr, nullptr);
+        g_midiCombo = CreateWindowW(WC_COMBOBOXW, L"",
+            WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST | WS_VSCROLL,
+            36, 244, 430, 260, window, reinterpret_cast<HMENU>(ID_MIDI_DEVICE), nullptr, nullptr);
+        CreateWindowW(L"BUTTON", L"Refresh", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+                      478, 244, 112, 28, window, reinterpret_cast<HMENU>(ID_REFRESH_MIDI), nullptr, nullptr);
+        g_midiStatus = CreateWindowW(L"STATIC", L"MIDI output: checking...",
+            WS_CHILD | WS_VISIBLE, 36, 287, 560, 24, window, nullptr, nullptr, nullptr);
         populateInputDevices(window);
-        findMidiBridge();
+        populateMidiDevices();
         startMicrophone();
         SetTimer(window, ID_TIMER, 40, nullptr);
         return 0;
@@ -310,13 +359,27 @@ LRESULT CALLBACK windowProcedure(HWND window, UINT message, WPARAM wParam, LPARA
             refreshInputs(window);
             return 0;
         }
+        if (LOWORD(wParam) == ID_MIDI_DEVICE && HIWORD(wParam) == CBN_SELCHANGE) {
+            const LRESULT selected = SendMessageW(g_midiCombo, CB_GETCURSEL, 0, 0);
+            if (selected >= 0) {
+                g_selectedMidiOutput = static_cast<UINT>(SendMessageW(
+                    g_midiCombo, CB_GETITEMDATA, static_cast<WPARAM>(selected), 0));
+                g_hasSelectedMidiOutput = true;
+                openSelectedMidiOutput();
+            }
+            return 0;
+        }
+        if (LOWORD(wParam) == ID_REFRESH_MIDI) {
+            refreshMidiDevices();
+            return 0;
+        }
         break;
 
     case WM_TIMER:
         for (int i = 0; i < 5; ++i) processAudioHop();
-        if (!g_midiOut && GetTickCount64() - g_lastMidiScan > 2000) {
+        if (!g_midiOut && g_hasSelectedMidiOutput && GetTickCount64() - g_lastMidiScan > 2000) {
             g_lastMidiScan = GetTickCount64();
-            findMidiBridge();
+            openSelectedMidiOutput();
         }
         return 0;
 
@@ -362,7 +425,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int show) {
     HWND window = CreateWindowW(windowClass.lpszClassName,
         L"MKM Voice-to-MIDI — Input Bridge",
         WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
-        CW_USEDEFAULT, CW_USEDEFAULT, 640, 370,
+        CW_USEDEFAULT, CW_USEDEFAULT, 640, 430,
         nullptr, nullptr, instance, nullptr);
     if (!window) return 1;
 
