@@ -34,11 +34,9 @@ double g_audioTime = 0.0;
 HWND g_inputCombo = nullptr;
 HWND g_micStatus = nullptr;
 HWND g_midiStatus = nullptr;
-HWND g_helpText = nullptr;
 UINT g_selectedInput = WAVE_MAPPER;
 
 HMIDIOUT g_midiOut = nullptr;
-UINT g_midiOutDevice = MIDI_MAPPER;
 int g_liveNote = -1;
 int g_silenceHops = 0;
 ULONGLONG g_lastMidiScan = 0;
@@ -78,8 +76,7 @@ bool findMidiBridge() {
         HMIDIOUT output = nullptr;
         if (midiOutOpen(&output, id, 0, 0, CALLBACK_NULL) == MMSYSERR_NOERROR) {
             g_midiOut = output;
-            g_midiOutDevice = id;
-            setStatus(g_midiStatus, L"MIDI bridge: CONNECTED — ready for FL Studio");
+                        setStatus(g_midiStatus, L"MIDI bridge: CONNECTED — ready for FL Studio");
             return true;
         }
     }
@@ -248,7 +245,7 @@ void paintWindow(HWND window) {
     TextOutW(dc, 35, 70, L"MICROPHONE INPUT BRIDGE", 23);
     SetTextColor(dc, RGB(139, 160, 188));
     TextOutW(dc, 35, 260, L"Choose your microphone here. MKM converts your voice into MIDI for FL Studio.", 75);
-    TextOutW(dc, 35, 286, L"Select the MKM Voice-to-MIDI input in FL Studio's MIDI settings.", 63);
+    TextOutW(dc, 35, 286, L"Select the MKM Voice-to-MIDI input in FL Studio's MIDI settings.", 64);
     SelectObject(dc, old);
     DeleteObject(titleFont);
     DeleteObject(normalFont);
