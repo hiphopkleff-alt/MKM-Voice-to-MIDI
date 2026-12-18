@@ -8,6 +8,7 @@
 #include <atomic>
 #include <cmath>
 #include <cwchar>
+#include <cwctype>
 #include <mutex>
 #include <string>
 #include <vector>

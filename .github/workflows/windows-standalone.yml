@@ -35,4 +35,4 @@ jobs:
           name: MKM-Voice-to-MIDI-Windows-x64
           path: |
             MKM_VoiceToMIDI_V18/build/Release/MKM Voice-to-MIDI.exe
-            MKM_VoiceToMIDI_V18/dist/MKM_VoiceToMIDI_Setup_1.0.0_x64.exe
+            MKM_VoiceToMIDI_V18/dist/MKM_VoiceToMIDI_Setup_*_x64.exe
