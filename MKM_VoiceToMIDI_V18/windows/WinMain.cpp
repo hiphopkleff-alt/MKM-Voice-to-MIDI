@@ -1,5 +1,5 @@
-#define NOMINMAX
 #include <windows.h>
+#include <objidl.h>
 #include <gdiplus.h>
 #include <memory>
 #include <mmsystem.h>
