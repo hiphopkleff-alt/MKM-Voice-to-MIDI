@@ -197,7 +197,10 @@ void CALLBACK waveInputCallback(HWAVEIN input, UINT message, DWORD_PTR, DWORD_PT
 }
 
 void stopMicrophone() {
-    releaseLiveNote();
+    // A microphone restart must never leave MIDI conversion armed or a MIDI
+    // output connected. This also guarantees that device changes are silent.
+    g_conversionEnabled.store(false, std::memory_order_release);
+    closeMidiBridge();
     g_capturing.store(false, std::memory_order_release);
     if (!g_waveIn) return;
     HWAVEIN input = g_waveIn;
@@ -267,8 +270,12 @@ void processAudioHop() {
                      g_audio.begin() + g_readPosition + FRAME_SIZE);
         g_readPosition += HOP_SIZE;
     }
-    const auto pitch = g_pitchTracker.analyze(frame.data(), static_cast<int>(frame.size()), g_audioTime);
-    sendPitch(pitch);
+    // Keep consuming microphone frames for the live level meter, but avoid
+    // unnecessary pitch analysis while conversion is explicitly OFF.
+    if (g_conversionEnabled.load(std::memory_order_acquire)) {
+        const auto pitch = g_pitchTracker.analyze(frame.data(), static_cast<int>(frame.size()), g_audioTime);
+        sendPitch(pitch);
+    }
     g_audioTime += static_cast<double>(HOP_SIZE) / SAMPLE_RATE;
 }
 
