@@ -24,6 +24,7 @@ constexpr UINT ID_REFRESH_INPUTS = 2002;
 constexpr UINT ID_TIMER = 2003;
 constexpr UINT ID_MIDI_DEVICE = 2004;
 constexpr UINT ID_REFRESH_MIDI = 2005;
+constexpr UINT ID_MIC_MONITOR_TIMER = 2006;
 constexpr int SAMPLE_RATE = 44100;
 constexpr int FRAME_SIZE = 4096;
 constexpr int HOP_SIZE = 441;
@@ -42,6 +43,7 @@ HWND g_inputCombo = nullptr;
 HWND g_midiCombo = nullptr;
 HWND g_micStatus = nullptr;
 HWND g_midiStatus = nullptr;
+std::atomic<float> g_inputLevel{0.0f};
 UINT g_selectedInput = WAVE_MAPPER;
 UINT g_selectedMidiOutput = MIDI_MAPPER;
 bool g_hasSelectedMidiOutput = false;
@@ -174,7 +176,13 @@ void CALLBACK waveInputCallback(HWAVEIN input, UINT message, DWORD_PTR, DWORD_PT
         std::lock_guard<std::mutex> lock(g_audioMutex);
         const auto* samples = reinterpret_cast<const short*>(header->lpData);
         const DWORD count = header->dwBytesRecorded / sizeof(short);
-        for (DWORD i = 0; i < count; ++i) g_audio.push_back(samples[i] / 32768.0f);
+        float peak = 0.0f;
+        for (DWORD i = 0; i < count; ++i) {
+            const float sample = samples[i] / 32768.0f;
+            g_audio.push_back(sample);
+            peak = (std::max)(peak, std::abs(sample));
+        }
+        g_inputLevel.store(peak, std::memory_order_relaxed);
         if (g_audio.size() > SAMPLE_RATE * 8) {
             g_audio.erase(g_audio.begin(), g_audio.begin() + SAMPLE_RATE * 4);
             g_readPosition = g_readPosition > SAMPLE_RATE * 4 ? g_readPosition - SAMPLE_RATE * 4 : 0;
@@ -294,7 +302,7 @@ void paintWindow(HWND window) {
     HDC dc = BeginPaint(window, &ps);
     RECT client{};
     GetClientRect(window, &client);
-    HBRUSH background = CreateSolidBrush(RGB(10, 17, 30));
+    HBRUSH background = CreateSolidBrush(RGB(19, 31, 48));
     FillRect(dc, &client, background);
     DeleteObject(background);
 
@@ -307,7 +315,7 @@ void paintWindow(HWND window) {
             {1.0f, 0.0f, 0.0f, 0.0f, 0.0f},
             {0.0f, 1.0f, 0.0f, 0.0f, 0.0f},
             {0.0f, 0.0f, 1.0f, 0.0f, 0.0f},
-            {0.0f, 0.0f, 0.0f, 0.13f, 0.0f},
+            {0.0f, 0.0f, 0.0f, 0.30f, 0.0f},
             {0.0f, 0.0f, 0.0f, 0.0f, 1.0f}
         }};
         attributes.SetColorMatrix(&matrix, Gdiplus::ColorMatrixFlagsDefault,
@@ -330,9 +338,45 @@ void paintWindow(HWND window) {
     TextOutW(dc, 34, 28, L"MKM VOICE-TO-MIDI", 17);
     SelectObject(dc, normalFont);
     SetTextColor(dc, RGB(210, 222, 240));
-    TextOutW(dc, 35, 70, L"MICROPHONE INPUT BRIDGE", 23);
-    SetTextColor(dc, RGB(139, 160, 188));
-    TextOutW(dc, 35, 355, L"Enable the selected MIDI input in your DAW and route it to an instrument track.", 79);
+    TextOutW(dc, 35, 70, L"MIC INPUT", 9);
+    SetTextColor(dc, RGB(176, 196, 218));
+    TextOutW(dc, 35, 355, L"Enable this MIDI input in FL Studio and select an instrument track.", 65);
+
+    // Live scope is fed by samples captured by this app, independent of the DAW.
+    RECT scope{36, 207, 590, 287};
+    HBRUSH scopeBrush = CreateSolidBrush(RGB(12, 24, 39));
+    FillRect(dc, &scope, scopeBrush);
+    DeleteObject(scopeBrush);
+    HPEN gridPen = CreatePen(PS_SOLID, 1, RGB(42, 65, 85));
+    HPEN wavePen = CreatePen(PS_SOLID, 2, RGB(65, 224, 190));
+    auto previousPen = SelectObject(dc, gridPen);
+    const int mid = (scope.top + scope.bottom) / 2;
+    MoveToEx(dc, scope.left, mid, nullptr);
+    LineTo(dc, scope.right, mid);
+    SelectObject(dc, wavePen);
+    std::vector<float> samples;
+    {
+        std::lock_guard<std::mutex> lock(g_audioMutex);
+        const size_t count = (std::min)(g_audio.size(), static_cast<size_t>(scope.right - scope.left));
+        if (count) samples.assign(g_audio.end() - count, g_audio.end());
+    }
+    const int amplitude = (scope.bottom - scope.top) / 2 - 7;
+    if (samples.size() > 1) {
+        int x = scope.left + 2;
+        const size_t stride = (std::max)(static_cast<size_t>(1), samples.size() / static_cast<size_t>(scope.right - scope.left));
+        for (size_t i = 0; i < samples.size() && x < scope.right - 1; i += stride, ++x) {
+            const int y = mid - static_cast<int>(samples[i] * amplitude * 3.0f);
+            if (i == 0) MoveToEx(dc, x, y, nullptr); else LineTo(dc, x, y);
+        }
+    }
+    SelectObject(dc, previousPen);
+    DeleteObject(gridPen);
+    DeleteObject(wavePen);
+    wchar_t levelText[80]{};
+    const float level = g_inputLevel.load(std::memory_order_relaxed);
+    swprintf_s(levelText, L"MIC SIGNAL  %s  %.0f%%", level > 0.006f ? L"ACTIVE" : L"WAITING", (std::min)(100.0f, level * 100.0f));
+    SetTextColor(dc, level > 0.006f ? RGB(85, 235, 190) : RGB(190, 194, 205));
+    TextOutW(dc, 36, 291, levelText, static_cast<int>(wcslen(levelText)));
     SelectObject(dc, old);
     DeleteObject(titleFont);
     DeleteObject(normalFont);
@@ -342,7 +386,7 @@ void paintWindow(HWND window) {
 LRESULT CALLBACK windowProcedure(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
     switch (message) {
     case WM_CREATE:
-        CreateWindowW(L"STATIC", L"MICROPHONE INPUT DEVICE", WS_CHILD | WS_VISIBLE,
+        CreateWindowW(L"STATIC", L"Mic Input", WS_CHILD | WS_VISIBLE,
                       36, 112, 260, 22, window, nullptr, nullptr, nullptr);
         g_inputCombo = CreateWindowW(WC_COMBOBOXW, L"",
             WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST | WS_VSCROLL,
@@ -351,19 +395,20 @@ LRESULT CALLBACK windowProcedure(HWND window, UINT message, WPARAM wParam, LPARA
                       478, 138, 112, 28, window, reinterpret_cast<HMENU>(ID_REFRESH_INPUTS), nullptr, nullptr);
         g_micStatus = CreateWindowW(L"STATIC", L"Microphone: starting...",
             WS_CHILD | WS_VISIBLE, 36, 178, 560, 24, window, nullptr, nullptr, nullptr);
-        CreateWindowW(L"STATIC", L"VIRTUAL MIDI OUTPUT TO DAW", WS_CHILD | WS_VISIBLE,
-                      36, 218, 260, 22, window, nullptr, nullptr, nullptr);
+        CreateWindowW(L"STATIC", L"MIDI BRIDGE", WS_CHILD | WS_VISIBLE,
+                      36, 326, 260, 22, window, nullptr, nullptr, nullptr);
         g_midiCombo = CreateWindowW(WC_COMBOBOXW, L"",
             WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST | WS_VSCROLL,
-            36, 244, 430, 260, window, reinterpret_cast<HMENU>(ID_MIDI_DEVICE), nullptr, nullptr);
+            36, 352, 430, 260, window, reinterpret_cast<HMENU>(ID_MIDI_DEVICE), nullptr, nullptr);
         CreateWindowW(L"BUTTON", L"Refresh", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-                      478, 244, 112, 28, window, reinterpret_cast<HMENU>(ID_REFRESH_MIDI), nullptr, nullptr);
+                      478, 352, 112, 28, window, reinterpret_cast<HMENU>(ID_REFRESH_MIDI), nullptr, nullptr);
         g_midiStatus = CreateWindowW(L"STATIC", L"MIDI output: checking...",
-            WS_CHILD | WS_VISIBLE, 36, 287, 560, 24, window, nullptr, nullptr, nullptr);
+            WS_CHILD | WS_VISIBLE, 36, 395, 560, 24, window, nullptr, nullptr, nullptr);
         populateInputDevices(window);
         populateMidiDevices();
         startMicrophone();
         SetTimer(window, ID_TIMER, 40, nullptr);
+        SetTimer(window, ID_MIC_MONITOR_TIMER, 50, nullptr);
         return 0;
 
     case WM_COMMAND:
@@ -398,6 +443,7 @@ LRESULT CALLBACK windowProcedure(HWND window, UINT message, WPARAM wParam, LPARA
 
     case WM_TIMER:
         for (int i = 0; i < 5; ++i) processAudioHop();
+        InvalidateRect(window, nullptr, FALSE);
         if (!g_midiOut && g_hasSelectedMidiOutput && GetTickCount64() - g_lastMidiScan > 2000) {
             g_lastMidiScan = GetTickCount64();
             openSelectedMidiOutput();
@@ -410,6 +456,7 @@ LRESULT CALLBACK windowProcedure(HWND window, UINT message, WPARAM wParam, LPARA
 
     case WM_DESTROY:
         KillTimer(window, ID_TIMER);
+        KillTimer(window, ID_MIC_MONITOR_TIMER);
         stopMicrophone();
         closeMidiBridge();
         PostQuitMessage(0);
@@ -446,7 +493,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int show) {
     HWND window = CreateWindowW(windowClass.lpszClassName,
         L"MKM Voice-to-MIDI — Input Bridge",
         WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
-        CW_USEDEFAULT, CW_USEDEFAULT, 640, 430,
+        CW_USEDEFAULT, CW_USEDEFAULT, 640, 490,
         nullptr, nullptr, instance, nullptr);
     if (!window) return 1;
 
