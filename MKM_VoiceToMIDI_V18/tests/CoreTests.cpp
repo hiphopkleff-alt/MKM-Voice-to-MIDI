@@ -12,7 +12,18 @@
 #include <vector>
 #include <fstream>
 #include <iterator>
-int main(){constexpr int sr=44100,n=4096;std::vector<float>x(n);for(int i=0;i<n;++i)x[i]=.4f*std::sin(2*3.141592653589793*440*i/sr);mkm::PitchTracker p(sr);auto f=p.analyze(x.data(),n,0);assert(f.midiNote==69);std::fill(x.begin(),x.end(),0);assert(p.analyze(x.data(),n,0).midiNote==-1);mkm::NoteAssembler a;a.push({0,60,.9f,.2f});a.push({.05,60,.9f,.2f});a.push({.10,60,.9f,.2f});a.push({.20,-1,0,0});a.finish();assert(a.notes().size()==1);assert(a.notes()[0].pitch==60);assert(mkm::writeMidiFile("test.mid",a.notes(),90));
+int main(){constexpr int sr=44100,n=4096;std::vector<float>x(n);for(int i=0;i<n;++i)x[i]=.4f*std::sin(2*3.141592653589793*440*i/sr);mkm::PitchTracker p(sr);auto f=p.analyze(x.data(),n,0);assert(f.midiNote==69);std::fill(x.begin(),x.end(),0);assert(p.analyze(x.data(),n,0).midiNote==-1);
+// Unpitched deterministic noise must not be converted into a random MIDI note.
+    unsigned int noiseState = 0x13579BDFu;
+    for (int i = 0; i < n; ++i) {
+        noiseState = noiseState * 1664525u + 1013904223u;
+        x[i] = 0.22f * (static_cast<float>((noiseState >> 8) & 0xFFFFu) / 32767.5f - 1.0f);
+    }
+    assert(p.analyze(x.data(), n, 0).midiNote == -1);
+    // A lower vocal fundamental should still map to the correct MIDI pitch.
+    for (int i = 0; i < n; ++i) x[i] = 0.35f * std::sin(2 * 3.141592653589793 * 220.0 * i / sr);
+    assert(p.analyze(x.data(), n, 0).midiNote == 57);
+    mkm::NoteAssembler a;a.push({0,60,.9f,.2f});a.push({.05,60,.9f,.2f});a.push({.10,60,.9f,.2f});a.push({.20,-1,0,0});a.finish();assert(a.notes().size()==1);assert(a.notes()[0].pitch==60);assert(mkm::writeMidiFile("test.mid",a.notes(),90));
     { std::ifstream midi("test.mid", std::ios::binary); std::vector<unsigned char> bytes((std::istreambuf_iterator<char>(midi)), {});
       assert(bytes.size() > 30); bool foundTempo = false;
       for (std::size_t i = 0; i + 5 < bytes.size(); ++i)
