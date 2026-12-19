@@ -24,6 +24,9 @@ constexpr UINT ID_REFRESH_INPUTS = 2002;
 constexpr UINT ID_TIMER = 2003;
 constexpr UINT ID_MIDI_DEVICE = 2004;
 constexpr UINT ID_REFRESH_MIDI = 2005;
+constexpr UINT ID_MIC_MONITOR_TIMER = 2006;
+constexpr UINT ID_START_CONVERSION = 2007;
+constexpr UINT ID_STOP_CONVERSION = 2008;
 constexpr int SAMPLE_RATE = 44100;
 constexpr int FRAME_SIZE = 4096;
 constexpr int HOP_SIZE = 441;
@@ -35,6 +38,7 @@ std::mutex g_audioMutex;
 std::vector<float> g_audio;
 size_t g_readPosition = 0;
 std::atomic<bool> g_capturing{false};
+std::atomic<bool> g_conversionEnabled{false};
 mkm::PitchTracker g_pitchTracker(SAMPLE_RATE);
 double g_audioTime = 0.0;
 
@@ -42,6 +46,7 @@ HWND g_inputCombo = nullptr;
 HWND g_midiCombo = nullptr;
 HWND g_micStatus = nullptr;
 HWND g_midiStatus = nullptr;
+std::atomic<float> g_inputLevel{0.0f};
 UINT g_selectedInput = WAVE_MAPPER;
 UINT g_selectedMidiOutput = MIDI_MAPPER;
 bool g_hasSelectedMidiOutput = false;
@@ -137,7 +142,7 @@ void populateMidiDevices() {
         g_selectedMidiOutput = static_cast<UINT>(SendMessageW(
             g_midiCombo, CB_GETITEMDATA, static_cast<WPARAM>(preferred), 0));
         g_hasSelectedMidiOutput = true;
-        openSelectedMidiOutput();
+        setStatus(g_midiStatus, L"MIDI output: selected — press START CONVERSION to connect");
     } else {
         SendMessageW(g_midiCombo, CB_SETCURSEL, static_cast<WPARAM>(-1), 0);
         g_hasSelectedMidiOutput = false;
@@ -153,7 +158,7 @@ void refreshMidiDevices() {
 }
 
 void sendPitch(const mkm::PitchFrame& pitch) {
-    if (!g_capturing.load(std::memory_order_acquire) || !g_midiOut) return;
+    if (!g_capturing.load(std::memory_order_acquire) || !g_conversionEnabled.load(std::memory_order_acquire) || !g_midiOut) return;
     const bool voiced = pitch.midiNote >= 0 && pitch.confidence >= 0.68f;
     if (!voiced) {
         if (g_liveNote >= 0 && ++g_silenceHops >= 8) releaseLiveNote();
@@ -174,7 +179,13 @@ void CALLBACK waveInputCallback(HWAVEIN input, UINT message, DWORD_PTR, DWORD_PT
         std::lock_guard<std::mutex> lock(g_audioMutex);
         const auto* samples = reinterpret_cast<const short*>(header->lpData);
         const DWORD count = header->dwBytesRecorded / sizeof(short);
-        for (DWORD i = 0; i < count; ++i) g_audio.push_back(samples[i] / 32768.0f);
+        float peak = 0.0f;
+        for (DWORD i = 0; i < count; ++i) {
+            const float sample = samples[i] / 32768.0f;
+            g_audio.push_back(sample);
+            peak = (std::max)(peak, std::abs(sample));
+        }
+        g_inputLevel.store(peak, std::memory_order_relaxed);
         if (g_audio.size() > SAMPLE_RATE * 8) {
             g_audio.erase(g_audio.begin(), g_audio.begin() + SAMPLE_RATE * 4);
             g_readPosition = g_readPosition > SAMPLE_RATE * 4 ? g_readPosition - SAMPLE_RATE * 4 : 0;
@@ -186,7 +197,10 @@ void CALLBACK waveInputCallback(HWAVEIN input, UINT message, DWORD_PTR, DWORD_PT
 }
 
 void stopMicrophone() {
-    releaseLiveNote();
+    // A microphone restart must never leave MIDI conversion armed or a MIDI
+    // output connected. This also guarantees that device changes are silent.
+    g_conversionEnabled.store(false, std::memory_order_release);
+    closeMidiBridge();
     g_capturing.store(false, std::memory_order_release);
     if (!g_waveIn) return;
     HWAVEIN input = g_waveIn;
@@ -256,8 +270,12 @@ void processAudioHop() {
                      g_audio.begin() + g_readPosition + FRAME_SIZE);
         g_readPosition += HOP_SIZE;
     }
-    const auto pitch = g_pitchTracker.analyze(frame.data(), static_cast<int>(frame.size()), g_audioTime);
-    sendPitch(pitch);
+    // Keep consuming microphone frames for the live level meter, but avoid
+    // unnecessary pitch analysis while conversion is explicitly OFF.
+    if (g_conversionEnabled.load(std::memory_order_acquire)) {
+        const auto pitch = g_pitchTracker.analyze(frame.data(), static_cast<int>(frame.size()), g_audioTime);
+        sendPitch(pitch);
+    }
     g_audioTime += static_cast<double>(HOP_SIZE) / SAMPLE_RATE;
 }
 
@@ -294,7 +312,7 @@ void paintWindow(HWND window) {
     HDC dc = BeginPaint(window, &ps);
     RECT client{};
     GetClientRect(window, &client);
-    HBRUSH background = CreateSolidBrush(RGB(10, 17, 30));
+    HBRUSH background = CreateSolidBrush(RGB(19, 31, 48));
     FillRect(dc, &client, background);
     DeleteObject(background);
 
@@ -307,7 +325,7 @@ void paintWindow(HWND window) {
             {1.0f, 0.0f, 0.0f, 0.0f, 0.0f},
             {0.0f, 1.0f, 0.0f, 0.0f, 0.0f},
             {0.0f, 0.0f, 1.0f, 0.0f, 0.0f},
-            {0.0f, 0.0f, 0.0f, 0.13f, 0.0f},
+            {0.0f, 0.0f, 0.0f, 0.30f, 0.0f},
             {0.0f, 0.0f, 0.0f, 0.0f, 1.0f}
         }};
         attributes.SetColorMatrix(&matrix, Gdiplus::ColorMatrixFlagsDefault,
@@ -330,9 +348,38 @@ void paintWindow(HWND window) {
     TextOutW(dc, 34, 28, L"MKM VOICE-TO-MIDI", 17);
     SelectObject(dc, normalFont);
     SetTextColor(dc, RGB(210, 222, 240));
-    TextOutW(dc, 35, 70, L"MICROPHONE INPUT BRIDGE", 23);
-    SetTextColor(dc, RGB(139, 160, 188));
-    TextOutW(dc, 35, 355, L"Enable the selected MIDI input in your DAW and route it to an instrument track.", 79);
+    TextOutW(dc, 35, 70, L"MIC INPUT", 9);
+    SetTextColor(dc, RGB(176, 196, 218));
+    TextOutW(dc, 35, 355, L"Enable this MIDI input in FL Studio and select an instrument track.", 65);
+
+    // Live microphone level meter: bars rise with the actual captured input level.
+    RECT meter{36, 207, 590, 287};
+    HBRUSH meterBrush = CreateSolidBrush(RGB(12, 24, 39));
+    FillRect(dc, &meter, meterBrush);
+    DeleteObject(meterBrush);
+    const float rawLevel = g_inputLevel.load(std::memory_order_relaxed);
+    const float normalized = (std::min)(1.0f, rawLevel * 5.0f);
+    const int barCount = 32;
+    const int gap = 5;
+    const int barWidth = ((meter.right - meter.left - 24) - (barCount - 1) * gap) / barCount;
+    const int maxHeight = meter.bottom - meter.top - 18;
+    for (int i = 0; i < barCount; ++i) {
+        const float shape = 0.68f + 0.32f * static_cast<float>((i % 5) + 1) / 5.0f;
+        const int height = static_cast<int>(normalized * shape * maxHeight);
+        RECT bar{meter.left + 12 + i * (barWidth + gap),
+                 meter.bottom - 9 - height,
+                 meter.left + 12 + i * (barWidth + gap) + barWidth,
+                 meter.bottom - 9};
+        HBRUSH barBrush = CreateSolidBrush(normalized > 0.72f ? RGB(238, 174, 85) : RGB(75, 211, 170));
+        FillRect(dc, &bar, barBrush);
+        DeleteObject(barBrush);
+    }
+    wchar_t levelText[80]{};
+    swprintf_s(levelText, L"MIC LEVEL  %s  %.0f%%",
+        rawLevel > 0.006f ? L"INPUT DETECTED" : L"QUIET",
+        (std::min)(100.0f, normalized * 100.0f));
+    SetTextColor(dc, rawLevel > 0.006f ? RGB(85, 235, 190) : RGB(190, 194, 205));
+    TextOutW(dc, 36, 291, levelText, static_cast<int>(wcslen(levelText)));
     SelectObject(dc, old);
     DeleteObject(titleFont);
     DeleteObject(normalFont);
@@ -342,7 +389,7 @@ void paintWindow(HWND window) {
 LRESULT CALLBACK windowProcedure(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
     switch (message) {
     case WM_CREATE:
-        CreateWindowW(L"STATIC", L"MICROPHONE INPUT DEVICE", WS_CHILD | WS_VISIBLE,
+        CreateWindowW(L"STATIC", L"Mic Input", WS_CHILD | WS_VISIBLE,
                       36, 112, 260, 22, window, nullptr, nullptr, nullptr);
         g_inputCombo = CreateWindowW(WC_COMBOBOXW, L"",
             WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST | WS_VSCROLL,
@@ -351,19 +398,24 @@ LRESULT CALLBACK windowProcedure(HWND window, UINT message, WPARAM wParam, LPARA
                       478, 138, 112, 28, window, reinterpret_cast<HMENU>(ID_REFRESH_INPUTS), nullptr, nullptr);
         g_micStatus = CreateWindowW(L"STATIC", L"Microphone: starting...",
             WS_CHILD | WS_VISIBLE, 36, 178, 560, 24, window, nullptr, nullptr, nullptr);
-        CreateWindowW(L"STATIC", L"VIRTUAL MIDI OUTPUT TO DAW", WS_CHILD | WS_VISIBLE,
-                      36, 218, 260, 22, window, nullptr, nullptr, nullptr);
+        CreateWindowW(L"STATIC", L"MIDI BRIDGE", WS_CHILD | WS_VISIBLE,
+                      36, 326, 260, 22, window, nullptr, nullptr, nullptr);
         g_midiCombo = CreateWindowW(WC_COMBOBOXW, L"",
             WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST | WS_VSCROLL,
-            36, 244, 430, 260, window, reinterpret_cast<HMENU>(ID_MIDI_DEVICE), nullptr, nullptr);
+            36, 352, 430, 260, window, reinterpret_cast<HMENU>(ID_MIDI_DEVICE), nullptr, nullptr);
         CreateWindowW(L"BUTTON", L"Refresh", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-                      478, 244, 112, 28, window, reinterpret_cast<HMENU>(ID_REFRESH_MIDI), nullptr, nullptr);
-        g_midiStatus = CreateWindowW(L"STATIC", L"MIDI output: checking...",
-            WS_CHILD | WS_VISIBLE, 36, 287, 560, 24, window, nullptr, nullptr, nullptr);
+                      478, 352, 112, 28, window, reinterpret_cast<HMENU>(ID_REFRESH_MIDI), nullptr, nullptr);
+        g_midiStatus = CreateWindowW(L"STATIC", L"MIDI output: choose a virtual port; conversion is OFF",
+            WS_CHILD | WS_VISIBLE, 36, 395, 560, 24, window, nullptr, nullptr, nullptr);
+        CreateWindowW(L"BUTTON", L"START CONVERSION", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+            36, 432, 190, 36, window, reinterpret_cast<HMENU>(ID_START_CONVERSION), nullptr, nullptr);
+        CreateWindowW(L"BUTTON", L"STOP CONVERSION", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+            240, 432, 190, 36, window, reinterpret_cast<HMENU>(ID_STOP_CONVERSION), nullptr, nullptr);
         populateInputDevices(window);
         populateMidiDevices();
         startMicrophone();
-        SetTimer(window, ID_TIMER, 40, nullptr);
+        SetTimer(window, ID_TIMER, 50, nullptr);
+        SetTimer(window, ID_MIC_MONITOR_TIMER, 50, nullptr);
         return 0;
 
     case WM_COMMAND:
@@ -386,7 +438,7 @@ LRESULT CALLBACK windowProcedure(HWND window, UINT message, WPARAM wParam, LPARA
                 g_selectedMidiOutput = static_cast<UINT>(SendMessageW(
                     g_midiCombo, CB_GETITEMDATA, static_cast<WPARAM>(selected), 0));
                 g_hasSelectedMidiOutput = true;
-                openSelectedMidiOutput();
+                setStatus(g_midiStatus, L"MIDI output: selected — press START CONVERSION to connect");
             }
             return 0;
         }
@@ -394,14 +446,26 @@ LRESULT CALLBACK windowProcedure(HWND window, UINT message, WPARAM wParam, LPARA
             refreshMidiDevices();
             return 0;
         }
+        if (LOWORD(wParam) == ID_START_CONVERSION) {
+            if (!g_hasSelectedMidiOutput) {
+                setStatus(g_midiStatus, L"MIDI output: select a virtual MIDI port first");
+            } else if (openSelectedMidiOutput()) {
+                g_conversionEnabled.store(true, std::memory_order_release);
+                setStatus(g_midiStatus, L"MIDI output: CONVERSION ACTIVE — press STOP to silence");
+            }
+            return 0;
+        }
+        if (LOWORD(wParam) == ID_STOP_CONVERSION) {
+            g_conversionEnabled.store(false, std::memory_order_release);
+            closeMidiBridge();
+            setStatus(g_midiStatus, L"MIDI output: STOPPED — microphone monitor remains active");
+            return 0;
+        }
         break;
 
     case WM_TIMER:
         for (int i = 0; i < 5; ++i) processAudioHop();
-        if (!g_midiOut && g_hasSelectedMidiOutput && GetTickCount64() - g_lastMidiScan > 2000) {
-            g_lastMidiScan = GetTickCount64();
-            openSelectedMidiOutput();
-        }
+        { RECT meterUpdate{30, 200, 600, 320}; InvalidateRect(window, &meterUpdate, FALSE); }
         return 0;
 
     case WM_PAINT:
@@ -410,6 +474,8 @@ LRESULT CALLBACK windowProcedure(HWND window, UINT message, WPARAM wParam, LPARA
 
     case WM_DESTROY:
         KillTimer(window, ID_TIMER);
+        KillTimer(window, ID_MIC_MONITOR_TIMER);
+        g_conversionEnabled.store(false, std::memory_order_release);
         stopMicrophone();
         closeMidiBridge();
         PostQuitMessage(0);
@@ -446,7 +512,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int show) {
     HWND window = CreateWindowW(windowClass.lpszClassName,
         L"MKM Voice-to-MIDI — Input Bridge",
         WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
-        CW_USEDEFAULT, CW_USEDEFAULT, 640, 430,
+        CW_USEDEFAULT, CW_USEDEFAULT, 640, 530,
         nullptr, nullptr, instance, nullptr);
     if (!window) return 1;
 

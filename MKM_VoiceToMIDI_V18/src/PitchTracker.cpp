@@ -16,8 +16,10 @@ PitchFrame PitchTracker::analyze(const float* x, int n, double t) const {
     out.rms = static_cast<float>(std::sqrt(energy / n));
     if (out.rms < 0.009f) return out;
 
-    // YIN: compare a tapered frame so abrupt edges do not dominate the
-    // periodicity estimate. The wider window improves low vocal fundamentals.
+    // YIN difference function. Do not calculate a cosine window inside the
+    // nested lag/sample loop: that made every 10 ms analysis unnecessarily
+    // expensive on older CPUs. The finite frame and CMND normalization already
+    // provide a stable periodicity measure for this live voice input.
     const int minLag = std::max(2, static_cast<int>(sampleRate_ / 1000.0));
     const int maxLag = std::min(n / 2, static_cast<int>(sampleRate_ / 55.0));
     if (maxLag <= minLag + 2) return out;
@@ -28,9 +30,7 @@ PitchFrame PitchTracker::analyze(const float* x, int n, double t) const {
         double sum = 0.0;
         const int limit = n - lag;
         for (int i = 0; i < limit; ++i) {
-            // Hann taper applied to both samples in each comparison.
-            const double w = 0.5 - 0.5 * std::cos(2.0 * 3.141592653589793 * i / (n - 1));
-            const double d = (double(x[i]) - double(x[i + lag])) * w;
+            const double d = double(x[i]) - double(x[i + lag]);
             sum += d * d;
         }
         diff[static_cast<std::size_t>(lag)] = sum;
@@ -44,7 +44,7 @@ PitchFrame PitchTracker::analyze(const float* x, int n, double t) const {
     }
 
     // Select the first convincing valley, then refine its location between
-    // samples. This reduces octave jumps and pitch wobble on voiced humming.
+    // samples. Weak valleys are rejected rather than guessed as musical notes.
     int bestLag = -1;
     constexpr double yinThreshold = 0.14;
     for (int lag = minLag; lag <= maxLag; ++lag) {
@@ -58,7 +58,7 @@ PitchFrame PitchTracker::analyze(const float* x, int n, double t) const {
         }
     }
     if (bestLag < 0) {
-        double best = 0.28;
+        double best = 0.20;
         for (int lag = minLag; lag <= maxLag; ++lag) {
             if (cmnd[static_cast<std::size_t>(lag)] < best) {
                 best = cmnd[static_cast<std::size_t>(lag)];
