@@ -19,7 +19,7 @@ PrivilegesRequired=admin
 Uninstallable=yes
 
 [Files]
-Source: "..\..\..\..\artifacts\*"; DestDir: "{commoncf}\VST3"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\..\..\artifacts\*"; DestDir: "{commoncf}\VST3"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Messages]
 WelcomeLabel2=This installs the MKM Ultimate Instrument VST3 into the shared Windows VST3 folder for compatible music production software.
