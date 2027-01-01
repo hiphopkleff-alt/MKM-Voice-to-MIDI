@@ -16,7 +16,7 @@ public:
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
-    double getTailLengthSeconds() const override { return 0.0; }
+    double getTailLengthSeconds() const override { return 8.0; }
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
     void setCurrentProgram(int) override {}
@@ -25,12 +25,17 @@ public:
     void getStateInformation(juce::MemoryBlock&) override;
     void setStateInformation(const void*, int) override;
 
+    bool loadInstrumentFolder(const juce::File& folder);
+    int getLoadedSampleCount() const noexcept { return loadedSampleCount; }
+    juce::File getDefaultSampleLibraryFolder() const;
+
 private:
-    struct Voice { int note = -1; double phase = 0.0; float level = 0.0f; };
-    static constexpr int voiceCount = 32;
-    std::array<Voice, voiceCount> voices {};
-    double currentSampleRate = 44100.0;
+    juce::Synthesiser sampler;
+    juce::AudioFormatManager formatManager;
     juce::AudioProcessorValueTreeState parameters;
     juce::AudioProcessorValueTreeState::ParameterLayout createParameters();
+    int loadedSampleCount = 0;
+    double currentSampleRate = 44100.0;
+    juce::CriticalSection sampleLoadLock;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(MKMUltimateInstrumentAudioProcessor)
 };
