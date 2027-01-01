@@ -40,8 +40,9 @@ MKMUltimateInstrumentAudioProcessorEditor::MKMUltimateInstrumentAudioProcessorEd
     addAndMakeVisible(playTest);
     playTest.onClick = [this] { status.setText("PLAY NOTES FROM YOUR MIDI KEYBOARD", juce::dontSendNotification); };
 
-    cubeLogo = juce::Drawable::createFromSVG(juce::XmlDocument::parse(
-        juce::String::fromUTF8(BinaryData::MKN_Cube_svg, BinaryData::MKN_Cube_svgSize)).get());
+    auto logoXml = juce::XmlDocument::parse(
+        juce::String::fromUTF8(BinaryData::MKN_Cube_svg, BinaryData::MKN_Cube_svgSize));
+    if (logoXml != nullptr) cubeLogo = juce::Drawable::createFromSVG(*logoXml);
 }
 
 void MKMUltimateInstrumentAudioProcessorEditor::paint(juce::Graphics& g)
