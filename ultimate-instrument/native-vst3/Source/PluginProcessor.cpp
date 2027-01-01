@@ -65,8 +65,8 @@ bool MKMUltimateInstrumentAudioProcessor::loadInstrumentFolder(const juce::File&
 
     sampler.allNotesOff(0, false);
     sampler.clearSounds();
-    for (auto* sound : newSounds)
-        sampler.addSound(sound);
+    while (!newSounds.isEmpty())
+        sampler.addSound(newSounds.removeAndReturn(0));
     loadedSampleCount = sampler.getNumSounds();
     return true;
 }
