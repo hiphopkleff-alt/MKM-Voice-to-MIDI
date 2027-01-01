@@ -8,8 +8,6 @@ FetchContent_Declare(JUCE
   GIT_SHALLOW TRUE)
 FetchContent_MakeAvailable(JUCE)
 
-juce_generate_juce_header(MKMUltimateInstrument)
-
 juce_add_binary_data(MKMAssets SOURCES Assets/MKN_Cube.svg)
 
 juce_add_plugin(MKMUltimateInstrument
@@ -27,6 +25,8 @@ juce_add_plugin(MKMUltimateInstrument
   COPY_PLUGIN_AFTER_BUILD FALSE
   FORMATS VST3 Standalone
   VST3_CATEGORIES Instrument Synth)
+
+juce_generate_juce_header(MKMUltimateInstrument)
 
 target_sources(MKMUltimateInstrument PRIVATE
   Source/PluginProcessor.cpp
