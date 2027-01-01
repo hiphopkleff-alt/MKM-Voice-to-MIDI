@@ -38,7 +38,35 @@ MKMUltimateInstrumentAudioProcessorEditor::MKMUltimateInstrumentAudioProcessorEd
     status.setText("MIDI READY  •  POLYPHONIC ENGINE ONLINE", juce::dontSendNotification);
     status.setColour(juce::Label::textColourId, juce::Colour(0xff8fc7a0)); addAndMakeVisible(status);
     addAndMakeVisible(playTest);
-    playTest.onClick = [this] { status.setText("PLAY NOTES FROM YOUR MIDI KEYBOARD", juce::dontSendNotification); };
+    playTest.onClick = [this] {
+        status.setText(processor.getLoadedSampleCount() > 0
+            ? "SAMPLE ENGINE READY  •  PLAY NOTES FROM YOUR MIDI KEYBOARD"
+            : "NO SAMPLES LOADED  •  LOAD A WAV SAMPLE LIBRARY", juce::dontSendNotification);
+    };
+    addAndMakeVisible(browseSamples);
+    browseSamples.onClick = [this] {
+        sampleChooser = std::make_unique<juce::FileChooser>(
+            "Select an instrument or drum-kit folder",
+            processor.getDefaultSampleLibraryFolder(),
+            "*");
+        sampleChooser->launchAsync(juce::FileBrowserComponent::openMode
+            | juce::FileBrowserComponent::canSelectDirectories,
+            [this](const juce::FileChooser& chooser) {
+                const auto folder = chooser.getResult();
+                if (folder.isDirectory())
+                {
+                    const bool loaded = processor.loadInstrumentFolder(folder);
+                    status.setText(loaded
+                        ? "LOADED  •  " + juce::String(processor.getLoadedSampleCount()) + " SAMPLES"
+                        : "NO SUPPORTED AUDIO FILES FOUND IN THAT FOLDER",
+                        juce::dontSendNotification);
+                }
+            });
+    };
+    status.setText(processor.getLoadedSampleCount() > 0
+        ? "SAMPLE ENGINE READY  •  " + juce::String(processor.getLoadedSampleCount()) + " SAMPLES"
+        : "SAMPLE LIBRARY EMPTY  •  LOAD WAV / AIFF / FLAC FILES",
+        juce::dontSendNotification);
 
     auto logoXml = juce::XmlDocument::parse(
         juce::String::fromUTF8(BinaryData::MKN_Cube_svg, BinaryData::MKN_Cube_svgSize));
@@ -71,5 +99,6 @@ void MKMUltimateInstrumentAudioProcessorEditor::resized()
     masterVolume.setBounds(640, 375, 130, 150);
     tone.setBounds(790, 375, 130, 150);
     playTest.setBounds(30, 265, 245, 42);
+    browseSamples.setBounds(30, 318, 245, 42);
     status.setBounds(30, 555, 600, 30);
 }
