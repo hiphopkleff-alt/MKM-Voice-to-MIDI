@@ -8,6 +8,8 @@ FetchContent_Declare(JUCE
   GIT_SHALLOW TRUE)
 FetchContent_MakeAvailable(JUCE)
 
+juce_generate_juce_header(MKMUltimateInstrument)
+
 juce_add_binary_data(MKMAssets SOURCES Assets/MKN_Cube.svg)
 
 juce_add_plugin(MKMUltimateInstrument
