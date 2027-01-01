@@ -1,0 +1,43 @@
+name: MKM Ultimate Instrument Windows VST3
+
+on:
+  push:
+    paths:
+      - "ultimate-instrument/native-vst3/**"
+      - ".github/workflows/mkm-ultimate-instrument-windows.yml"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S ultimate-instrument/native-vst3 -B build/mkm -G "Visual Studio 17 2022" -A x64
+      - name: Build VST3 and standalone
+        run: cmake --build build/mkm --config Release --parallel 2
+      - name: Collect VST3
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path artifacts | Out-Null
+          $bundles = Get-ChildItem build/mkm -Filter "*.vst3" -Directory -Recurse
+          if (-not $bundles) { throw "MKM VST3 bundle was not produced." }
+          foreach ($bundle in $bundles) { Copy-Item $bundle.FullName artifacts -Recurse -Force }
+          Get-ChildItem artifacts
+      - name: Install Inno Setup
+        run: choco install innosetup --yes --no-progress
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $compiler = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          & $compiler "ultimate-instrument/native-vst3/installer/MKM-Ultimate-Instrument.iss"
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed." }
+      - name: Upload installer and VST3
+        uses: actions/upload-artifact@v4
+        with:
+          name: MKM-Ultimate-Instrument-Windows-x64
+          path: |
+            artifacts/
+            ultimate-instrument/native-vst3/installer-output/MKM-Ultimate-Instrument-Setup.exe
+          if-no-files-found: error
+          retention-days: 30
